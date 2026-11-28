@@ -1,0 +1,33 @@
+# .dockerignore — keep the image lean
+.git
+.gitignore
+.venv
+venv
+env
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.coverage
+htmlcov
+ui/
+ui/node_modules
+notebooks/
+docs/
+Presentations/
+Learnings/
+Research papers/
+scratch/
+test files/
+tests/
+outputs/
+data_fastf1_v1/
+*.md
+*.pdf
+*.jpeg
+*.jpg
+*.png
+catboost_info/
+f1_cache/
+cache/

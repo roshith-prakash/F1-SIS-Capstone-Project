@@ -19,7 +19,9 @@ f1_cache/
 catboost_info/
 
 # Large model files (exceed GitHub 100MB limit)
-models/laptime_model.pkl
+# laptime_model.pkl is ~6.6 MB — safely under the 100 MB limit, so it IS committed.
+# Uncomment the line below only if the file grows beyond 100 MB:
+# models/laptime_model.pkl
 
 # Documents & Presentations
 *.pptx

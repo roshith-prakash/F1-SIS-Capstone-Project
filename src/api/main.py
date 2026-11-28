@@ -5,6 +5,7 @@ FastAPI entrypoint for F1-SIS Strategy Intelligence Dashboard backend.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -27,10 +28,21 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# CORS middleware for Next.js frontend
+# ---------------------------------------------------------------------------
+# CORS — origins are read from the CORS_ORIGINS environment variable so that:
+#   • local dev:   CORS_ORIGINS is unset → allow all ("*")
+#   • production:  set CORS_ORIGINS=https://your-app.vercel.app in HF Spaces
+# ---------------------------------------------------------------------------
+_raw_origins = os.environ.get("CORS_ORIGINS", "*")
+cors_origins: list[str] | str = (
+    [o.strip() for o in _raw_origins.split(",")]
+    if _raw_origins != "*"
+    else ["*"]
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

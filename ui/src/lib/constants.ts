@@ -82,4 +82,21 @@ export const RISK_PROFILES = [
 ];
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-export const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws/race";
+
+// Derive a WebSocket URL from NEXT_PUBLIC_WS_URL if set, otherwise fall back
+// to a URL built from NEXT_PUBLIC_API_URL (swapping http→ws / https→wss).
+// This means you only need to set ONE env var on Vercel.
+function deriveWsUrl(): string {
+  if (process.env.NEXT_PUBLIC_WS_URL) {
+    return process.env.NEXT_PUBLIC_WS_URL;
+  }
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL
+      .replace(/^https:\/\//, "wss://")
+      .replace(/^http:\/\//, "ws://")
+      + "/ws/race";
+  }
+  return "ws://localhost:8000/ws/race";
+}
+
+export const WS_BASE_URL = deriveWsUrl();
