@@ -59,7 +59,7 @@ def run_batch_evaluation(
     profile: str = "balanced",
     policy: str = "rl",
     model_path: Path | str | None = None,
-    output_md: Path | str = "2025_dry_races_net_advantage.md",
+    output_md: Path | str = "outputs/reports/2025_dry_races_net_advantage.md",
     finished_only: bool = True,
 ) -> dict:
     dry_files = get_2025_dry_race_files(driver=driver, finished_only=finished_only)
@@ -427,7 +427,7 @@ if __name__ == "__main__":
     parser.add_argument("--profile", default="balanced", choices=["balanced", "aggressive", "conservative"])
     parser.add_argument("--policy", default="rl", choices=["rl", "baseline"], help="Decision Engine policy (default: rl)")
     parser.add_argument("--model-path", default=None, help="Path to RL checkpoint (.pt)")
-    parser.add_argument("--output", default="2025_dry_races_net_advantage.md", help="Output markdown report path")
+    parser.add_argument("--output", default="outputs/reports/2025_dry_races_net_advantage.md", help="Output markdown report path")
     parser.add_argument("--all-races", action="store_true", default=False, help="Include all dry races including DNFs (default: False)")
     args = parser.parse_args()
 

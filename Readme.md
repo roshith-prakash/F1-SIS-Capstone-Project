@@ -193,7 +193,7 @@ The engine was evaluated via historical counterfactual replay across all **19 co
 | 19 | **United States Grand Prix** | 56 | P1 | P1 | **0** | 1 | 1 | ` +3.31s` | **P1 Win Retained (+3.31s)** |
 
 Detailed race-by-race report:
-* [Max Verstappen 2025 Grounded Season Evaluation Report](file:///c:/Roshith/Projects/F1-SIS/2025_dry_races_net_advantage.md)
+* [Max Verstappen 2025 Grounded Season Evaluation Report](file:///c:/Roshith/Projects/F1-SIS/outputs/reports/2025_dry_races_net_advantage.md)
 
 ---
 
@@ -245,7 +245,7 @@ Simulate and compare the AI strategy against actual historical race results:
 python compare_race_strategy.py --driver VER --race spanish --year 2025 --policy rl
 
 # Run full season batch evaluation across all 2025 dry finished races
-python batch_evaluate_2025_dry.py --driver VER --policy rl --output 2025_dry_races_net_advantage.md
+python batch_evaluate_2025_dry.py --driver VER --policy rl --output outputs/reports/2025_dry_races_net_advantage.md
 ```
 
 ### 5. Training the RL Decision Engine
@@ -258,17 +258,18 @@ python train_decision_engine.py --arch dueling --episodes 150 --checkpoint model
 ---
 
 ## 📓 Interactive Jupyter Notebooks
+All research, exploratory data analysis, and submodel calibration notebooks are located in [`notebooks/`](file:///c:/Roshith/Projects/F1-SIS/notebooks/):
 
 | Notebook | Purpose & Module |
 | :--- | :--- |
-| [`Lap_Time_Prediction.ipynb`](file:///c:/Roshith/Projects/F1-SIS/Lap_Time_Prediction.ipynb) | End-to-end training and evaluation of the 25-track XGBoost lap time regressor. |
-| [`tyre_deg_model.ipynb`](file:///c:/Roshith/Projects/F1-SIS/tyre_deg_model.ipynb) | Non-linear tyre wear calibration, pace offset modeling, and thermal curves. |
-| [`SC_Risk_Estimation.ipynb`](file:///c:/Roshith/Projects/F1-SIS/SC_Risk_Estimation.ipynb) | Multi-horizon Safety Car and Virtual Safety Car probability estimation models. |
-| [`Opponent_Model.ipynb`](file:///c:/Roshith/Projects/F1-SIS/Opponent_Model.ipynb) | Opponent pit likelihood modeling with Isotonic and Platt calibration. |
-| [`Overtake_Model.ipynb`](file:///c:/Roshith/Projects/F1-SIS/Overtake_Model.ipynb) | Circuit overtake difficulty indexing and DRS delta overtake probabilities. |
-| [`Pitstop_Model.ipynb`](file:///c:/Roshith/Projects/F1-SIS/Pitstop_Model.ipynb) | Pit transit speed limit profiling and stationary stop duration distributions. |
-| [`Strategy_engine.ipynb`](file:///c:/Roshith/Projects/F1-SIS/Strategy_engine.ipynb) | Strategy Engine interactive simulation, candidate generation, and rollouts. |
-| [`race_state_visualizer.ipynb`](file:///c:/Roshith/Projects/F1-SIS/race_state_visualizer.ipynb) | Real-time multi-model race telemetry dashboard and visual replay. |
+| [`Lap_Time_Prediction.ipynb`](file:///c:/Roshith/Projects/F1-SIS/notebooks/Lap_Time_Prediction.ipynb) | End-to-end training and evaluation of the 25-track XGBoost lap time regressor. |
+| [`tyre_deg_model.ipynb`](file:///c:/Roshith/Projects/F1-SIS/notebooks/tyre_deg_model.ipynb) | Non-linear tyre wear calibration, pace offset modeling, and thermal curves. |
+| [`SC_Risk_Estimation.ipynb`](file:///c:/Roshith/Projects/F1-SIS/notebooks/SC_Risk_Estimation.ipynb) | Multi-horizon Safety Car and Virtual Safety Car probability estimation models. |
+| [`Opponent_Model.ipynb`](file:///c:/Roshith/Projects/F1-SIS/notebooks/Opponent_Model.ipynb) | Opponent pit likelihood modeling with Isotonic and Platt calibration. |
+| [`Overtake_Model.ipynb`](file:///c:/Roshith/Projects/F1-SIS/notebooks/Overtake_Model.ipynb) | Circuit overtake difficulty indexing and DRS delta overtake probabilities. |
+| [`Pitstop_Model.ipynb`](file:///c:/Roshith/Projects/F1-SIS/notebooks/Pitstop_Model.ipynb) | Pit transit speed limit profiling and stationary stop duration distributions. |
+| [`Strategy_engine.ipynb`](file:///c:/Roshith/Projects/F1-SIS/notebooks/Strategy_engine.ipynb) | Strategy Engine interactive simulation, candidate generation, and rollouts. |
+| [`race_state_visualizer.ipynb`](file:///c:/Roshith/Projects/F1-SIS/notebooks/race_state_visualizer.ipynb) | Real-time multi-model race telemetry dashboard and visual replay. |
 
 ---
 
@@ -280,8 +281,10 @@ F1-SIS-Capstone-Project/
 │   ├── laps/                          # Per-race telemetry CSVs (2018–2025)
 │   ├── timing/                        # Detailed FastF1 timing datasets
 │   └── opponent_model/cache/          # Cached precomputed feature parquets
-├── docs/                              # Project specifications & research papers
+├── docs/                              # Project specifications & academic papers
+│   ├── capstone/                      # Capstone final paper PDF and Logbook
 │   ├── project_spec.md                # Complete F1 Strategic AI Specification
+│   ├── opponent_model_implementation_plan.md # Opponent model engineering design
 │   └── race_state.md                  # Race state architecture documentation
 ├── models/                            # Production serialized ML & RL models
 │   ├── Decision Engine/               # Trained RL Dueling Double-DQN (.pt)
@@ -291,7 +294,25 @@ F1-SIS-Capstone-Project/
 │   ├── Pitstop Model/                 # Circuit pit parameters JSON
 │   ├── SC Estimation/                 # Multi-horizon SC/VSC classifiers (.joblib)
 │   └── Tyre Degradation Estimation/   # Tyre deg model & JSON metadata
+├── notebooks/                         # Research & model exploration notebooks
+│   ├── README.md                      # Notebook catalog & subsystem mapping
+│   ├── Lap_Time_Prediction.ipynb      # Lap time regressor training
+│   ├── tyre_deg_model.ipynb           # Tyre wear & thermal dynamics
+│   ├── SC_Risk_Estimation.ipynb       # SC/VSC hazard estimation
+│   ├── Opponent_Model.ipynb           # Opponent pit prediction
+│   ├── Overtake_Model.ipynb           # Circuit overtake difficulty
+│   ├── Pitstop_Model.ipynb            # Pit lane duration modeling
+│   ├── Strategy_engine.ipynb          # Dynamic candidate strategy rollouts
+│   └── race_state_visualizer.ipynb    # Visual telemetry & snapshot replay
 ├── outputs/                           # Evaluation reports, predictions & plots
+│   ├── data/                          # Cleaned & split parquet datasets
+│   ├── models/                        # Strategy engine & baseline JSON outputs
+│   ├── plots/                         # Submodel diagnostics & evaluation curves
+│   ├── predictions/                   # Out-of-fold & validation predictions
+│   └── reports/                       # Counterfactual reports & CSV metrics
+├── Research papers/                   # External academic literature & citations
+│   ├── IEEE/                          # IEEE publications & references
+│   └── general/                       # Game theory & POMDP racing papers
 ├── src/                               # Core production source code
 │   ├── api/                           # FastAPI backend server & WebSocket telemetry
 │   ├── decision_engine/               # Reinforcement learning selection layer
@@ -308,13 +329,13 @@ F1-SIS-Capstone-Project/
 │   ├── sc_risk/                       # Safety Car hazard & curve adapter
 │   ├── strategy_engine/               # Candidate generator, simulator & evaluator
 │   └── tyre_deg/                      # Non-linear tyre degradation adapter
-├── tests/                             # 162 unit and integration test suites
+├── tests/                             # Unit and integration test suites
 ├── ui/                                # Real-time pit wall web interface (Next.js)
-├── 2025_dry_races_net_advantage.md    # Grounded 2025 season evaluation report (VER)
 ├── batch_evaluate_2025_dry.py         # Full season counterfactual runner
 ├── compare_race_strategy.py           # Single-race strategy comparison CLI
 ├── run_decision_engine.py             # Interactive Decision Engine demo & benchmark
 ├── train_decision_engine.py           # RL Decision Engine training runner
+├── tyre_deg_model.py                  # Tyre degradation model batch training
 ├── requirements.txt                   # Production Python dependencies
 └── Readme.md                          # Project documentation
 ```
