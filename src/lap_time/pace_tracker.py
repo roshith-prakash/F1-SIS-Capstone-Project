@@ -179,16 +179,17 @@ class DynamicTeamPaceTracker:
 
             canon_team = self.canonicalize_team(p.team)
 
-            # Compute raw pace residual relative to model prediction or circuit base
+            # Compute raw pace residual relative to model prediction or fuel-adjusted circuit base
             if predicted_lap_times and driver_code in predicted_lap_times:
                 expected_lt = predicted_lap_times[driver_code]
                 raw_res = float(lt - expected_lt)
             else:
-                # Approximate baseline without team offset
+                total_laps = state.total_laps_expected or 57
+                fuel_penalty = max(0.0, (total_laps - current_lap) * 0.065)
                 compound_delta = {"SOFT": -0.4, "MEDIUM": 0.0, "HARD": 0.4}.get(
                     str(p.compound or "MEDIUM").upper(), 0.0
                 )
-                raw_res = float(lt - (circuit_base + compound_delta))
+                raw_res = float(lt - (circuit_base + fuel_penalty + compound_delta))
 
             team_residuals.setdefault(canon_team, []).append(raw_res)
 

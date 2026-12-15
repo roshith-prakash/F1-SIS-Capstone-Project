@@ -23,6 +23,10 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from compare_race_strategy import simulate_and_compare
+from strategy_engine.engine import StrategyEngine
+from strategy_engine.types import StrategyEngineConfig
+from decision_engine.baseline import BaselineDecisionPolicy
+from decision_engine.rl.dqn import RLDecisionPolicy
 
 
 def get_2025_dry_race_files(driver: str = "VER", finished_only: bool = True) -> list[Path]:
@@ -75,6 +79,25 @@ def run_batch_evaluation(
     results = []
     start_total_time = time.time()
 
+    shared_cfg = StrategyEngineConfig(
+        default_horizon_laps=8,
+        default_n_rollouts=15,
+        default_random_seed=42,
+    )
+    shared_engine = StrategyEngine.load_with_default_models(config=shared_cfg, default_profile=profile)
+
+    ckpt_path = Path(model_path) if model_path else (ROOT / "models" / "Decision Engine" / "decision_engine_dqn.pt")
+    if policy.lower() == "rl" and ckpt_path.exists():
+        try:
+            shared_policy = RLDecisionPolicy.from_checkpoint(ckpt_path)
+            shared_policy_desc = f"RL {shared_policy.architecture.upper()} DQN ({ckpt_path.name})"
+        except Exception as e:
+            shared_policy = BaselineDecisionPolicy(risk_profile=profile)
+            shared_policy_desc = f"Baseline Heuristic ({profile.upper()}, fallback: {e})"
+    else:
+        shared_policy = BaselineDecisionPolicy(risk_profile=profile)
+        shared_policy_desc = f"Baseline Heuristic ({profile.upper()})"
+
     for idx, csv_file in enumerate(dry_files, start=1):
         clean_name = csv_file.stem.replace("_", " ")
         print(f"[{idx:02d}/{total_races:02d}] Simulating {clean_name}...", end="", flush=True)
@@ -92,6 +115,9 @@ def run_batch_evaluation(
                 policy=policy,
                 model_path=model_path,
                 verbose=False,
+                engine=shared_engine,
+                decision_policy=shared_policy,
+                policy_desc=shared_policy_desc,
             )
             elapsed = time.time() - t0
 

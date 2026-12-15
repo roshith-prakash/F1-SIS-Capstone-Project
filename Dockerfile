@@ -14,10 +14,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python deps first (layer-cached unless requirements.txt changes)
+# Install CPU-only PyTorch first so requirements.txt does not pull full CUDA wheels,
+# then install remaining Python deps (layer-cached unless requirements.txt changes)
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir uvicorn[standard] fastapi
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir -r requirements.txt
 
 # Copy application source and pre-trained models
 COPY src/ ./src/

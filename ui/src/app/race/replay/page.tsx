@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRaceStore } from "@/store/raceStore";
+import { fetchRaceHistory } from "@/lib/api";
 import { LapScrubber } from "@/components/replay/LapScrubber";
 import { StrategicDivergenceLog } from "@/components/replay/StrategicDivergenceLog";
 import { CompoundBadge } from "@/components/ui/CompoundBadge";
@@ -10,8 +11,27 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatScore, formatLapTime } from "@/lib/formatters";
 
 export function ReplayPage() {
-  const { lapHistory, config, currentLap } = useRaceStore();
+  const { lapHistory, config, currentLap, applyLapComplete } = useRaceStore();
   const [selectedLap, setSelectedLap] = useState<number>(currentLap || 1);
+
+  useEffect(() => {
+    if (lapHistory.length === 0) {
+      fetchRaceHistory()
+        .then((items) => {
+          items.forEach((item) => {
+            if (item.full_data) {
+              applyLapComplete(item.full_data);
+            }
+          });
+          if (items.length > 0) {
+            setSelectedLap(items[items.length - 1].lap);
+          }
+        })
+        .catch(() => {
+          // ignore if backend not initialized
+        });
+    }
+  }, [lapHistory.length, applyLapComplete]);
 
   // Find the selected lap in history
   const activeRecord = lapHistory.find((h) => h.lap === selectedLap) || lapHistory[lapHistory.length - 1];

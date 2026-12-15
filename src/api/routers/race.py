@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException
 
 from src.api.schemas import SetupRequest, SetupResponse, HistoryLap, OverrideRequest
 from src.api.session import get_session, reset_session
-from src.api.engine import evaluate_lap
+from src.api.engine import evaluate_lap, reset_pipeline_state
 
 router = APIRouter(prefix="/api/race", tags=["race"])
 
@@ -121,8 +121,17 @@ def setup_race(req: SetupRequest) -> SetupResponse:
     session.total_laps = int(df["LapNumber"].max()) if "LapNumber" in df.columns else 50
     session.current_lap = 1
     session.lap_cache = {}
+    session.active_override = None
+    session.adopted_strategy_id = None
+    session.ego_driver_overrides = None
+    session.committed_strategy_id = None
+    session.committed_strategy_family = None
+    session.committed_streak = 0
+    session.last_regime_signature = None
+    session.last_ego_position = None
     session.is_complete = False
     session.is_running = True
+    reset_pipeline_state()
 
     gp_name = csv_path.stem.replace("_", " ")
     return SetupResponse(
@@ -142,37 +151,41 @@ async def advance_lap() -> dict[str, Any]:
     if not session.is_initialised():
         raise HTTPException(status_code=400, detail="Race session is not initialised")
 
-    if session.current_lap > session.total_laps:
-        session.is_complete = True
+    if session.eval_lock.locked():
+        raise HTTPException(status_code=409, detail="Lap evaluation already in progress")
+
+    async with session.eval_lock:
+        if session.current_lap > session.total_laps:
+            session.is_complete = True
+            await session.send({
+                "event": "race_complete",
+                "total_laps": session.total_laps,
+                "message": "Race completed successfully",
+            })
+            return {"status": "complete", "lap": session.total_laps}
+
+        lap = session.current_lap
+        await session.send({"event": "lap_start", "lap": lap, "total": session.total_laps})
+
+        payload = await evaluate_lap(session, lap)
+        session.lap_cache[lap] = payload
+
         await session.send({
-            "event": "race_complete",
-            "total_laps": session.total_laps,
-            "message": "Race completed successfully",
-        })
-        return {"status": "complete", "lap": session.total_laps}
-
-    lap = session.current_lap
-    await session.send({"event": "lap_start", "lap": lap, "total": session.total_laps})
-
-    payload = await evaluate_lap(session, lap)
-    session.lap_cache[lap] = payload
-
-    await session.send({
-        "event": "lap_complete",
-        "data": payload,
-    })
-
-    # Prepare for next advance
-    session.current_lap += 1
-    if session.current_lap > session.total_laps:
-        session.is_complete = True
-        await session.send({
-            "event": "race_complete",
-            "total_laps": session.total_laps,
-            "message": "Race completed successfully",
+            "event": "lap_complete",
+            "data": payload,
         })
 
-    return payload
+        # Prepare for next advance
+        session.current_lap += 1
+        if session.current_lap > session.total_laps:
+            session.is_complete = True
+            await session.send({
+                "event": "race_complete",
+                "total_laps": session.total_laps,
+                "message": "Race completed successfully",
+            })
+
+        return payload
 
 
 @router.get("/history")
@@ -247,4 +260,5 @@ async def set_override(req: OverrideRequest) -> dict[str, Any]:
 def reset() -> dict[str, bool]:
     """Resets the current race session."""
     reset_session()
+    reset_pipeline_state()
     return {"ok": True}

@@ -153,6 +153,49 @@ class DQNTrainer:
 
         print(f"     Buffer successfully pre-warmed with {len(self.replay_buffer)} transitions.\n")
 
+    @staticmethod
+    def _compute_candidate_outcome_utility(
+        states: torch.Tensor,
+        candidates: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Compute outcome-grounded strategic utility in ~[0, 1] from candidate features:
+        [pos_norm, p_win, p_podium, p_top5, tyre_risk, traffic_risk, robustness, is_immediate_pit, total_stops].
+        """
+        pos_norm = candidates[..., 0].clamp(0.0, 1.0)
+        p_win = candidates[..., 1].clamp(0.0, 1.0)
+        p_pod = candidates[..., 2].clamp(0.0, 1.0)
+        p_top5 = candidates[..., 3].clamp(0.0, 1.0)
+        tyre_risk = candidates[..., 4].clamp(0.0, 1.0)
+        traffic_risk = candidates[..., 5].clamp(0.0, 1.0)
+        robustness = candidates[..., 6].clamp(0.0, 1.0)
+        is_imm_pit = candidates[..., 7].clamp(0.0, 1.0)
+        total_stops = candidates[..., 8].clamp(0.0, 1.0)
+
+        pos_curve = pos_norm.pow(1.4)
+        base_outcome = (
+            0.36 * pos_curve
+            + 0.22 * p_win
+            + 0.16 * p_pod
+            + 0.10 * p_top5
+            + 0.12 * robustness
+        )
+
+        cliff_excess = torch.relu(tyre_risk - 0.92) / 0.08
+        risk_penalty = (
+            0.06 * tyre_risk
+            + 0.18 * cliff_excess
+            + 0.06 * traffic_risk
+            + 0.040 * total_stops
+        )
+
+        is_caution = torch.clamp(states[:, 1:2] + states[:, 2:3], 0.0, 1.0)
+        tyre_life_frac = states[:, 5:6]
+        caution_bonus = 0.025 * is_caution * (tyre_life_frac >= 0.25).float() * is_imm_pit
+        early_guard = -0.025 * (1.0 - is_caution) * (tyre_life_frac < 0.15).float() * is_imm_pit
+
+        return base_outcome - risk_penalty + caution_bonus + early_guard
+
     def _train_step(self) -> float | None:
         """Samples a mini-batch and performs a single gradient update."""
         if len(self.replay_buffer) < self.batch_size:
@@ -196,9 +239,36 @@ class DQNTrainer:
         # Compute TD error for PER priority updates
         td_errors = (chosen_q - target_q).detach().abs()
 
-        # Weighted Smooth L1 loss using importance-sampling weights
+        # Weighted Smooth L1 TD loss using importance-sampling weights
         elementwise_loss = F.smooth_l1_loss(chosen_q, target_q, reduction="none")
-        loss = (is_weights * elementwise_loss).mean()
+        td_loss = (is_weights * elementwise_loss).mean()
+
+        # Outcome-grounded advantage calibration & pairwise dominance ranking loss
+        # Ensures Q(S, C_i) never violates strategic outcome dominance across candidates
+        valid_bool = mask.bool()
+        target_u = self._compute_candidate_outcome_utility(states, candidates)
+        valid_counts = valid_bool.float().sum(dim=1, keepdim=True).clamp(min=1.0)
+        q_safe = q_vals.masked_fill(~valid_bool, 0.0)
+        u_safe = target_u.masked_fill(~valid_bool, 0.0)
+        q_adv = q_safe - (q_safe.sum(dim=1, keepdim=True) / valid_counts)
+        u_adv = u_safe - (u_safe.sum(dim=1, keepdim=True) / valid_counts)
+
+        if valid_bool.any():
+            adv_loss = F.smooth_l1_loss(q_adv[valid_bool], u_adv[valid_bool])
+            anchor_loss = F.smooth_l1_loss(q_safe[valid_bool], u_safe[valid_bool])
+        else:
+            adv_loss = torch.tensor(0.0, device=self.device)
+            anchor_loss = torch.tensor(0.0, device=self.device)
+
+        u_diff = u_safe.unsqueeze(2) - u_safe.unsqueeze(1)
+        q_diff = q_safe.unsqueeze(2) - q_safe.unsqueeze(1)
+        pair_mask = (valid_bool.unsqueeze(2) & valid_bool.unsqueeze(1)) & (u_diff > 0.005)
+        if pair_mask.any():
+            pair_loss = F.relu(u_diff - q_diff)[pair_mask].mean()
+        else:
+            pair_loss = torch.tensor(0.0, device=self.device)
+
+        loss = td_loss + 1.5 * adv_loss + 2.5 * pair_loss + 0.35 * anchor_loss
 
         self.optimizer.zero_grad()
         loss.backward()

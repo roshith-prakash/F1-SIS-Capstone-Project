@@ -50,7 +50,7 @@ export function StrategySandbox() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: isPitAction ? "1fr 140px 180px" : "1fr 180px",
+          gridTemplateColumns: "1fr 140px 180px",
           gap: "12px",
           alignItems: "end",
           background: "var(--surface-secondary)",
@@ -86,8 +86,8 @@ export function StrategySandbox() {
           </select>
         </div>
 
-        {/* Compound Select (if pitting) */}
-        {isPitAction && (
+        {/* Compound Select (if pitting) or Stay Out Laps (if extending stint) */}
+        {isPitAction ? (
           <div>
             <label style={{ fontSize: "0.7rem", color: "var(--text-muted)", textTransform: "uppercase", display: "block", marginBottom: "4px", fontWeight: 700 }}>
               Fitted Compound
@@ -112,6 +112,31 @@ export function StrategySandbox() {
               <option value="MEDIUM">MEDIUM (C3 / Yellow)</option>
               <option value="SOFT">SOFT (C4 / Red)</option>
             </select>
+          </div>
+        ) : (
+          <div>
+            <label style={{ fontSize: "0.7rem", color: "var(--text-muted)", textTransform: "uppercase", display: "block", marginBottom: "4px", fontWeight: 700 }}>
+              Extend Laps
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={stayOutLaps}
+              onChange={(e) => setStayOutLaps(Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 1)))}
+              disabled={sandboxLoading || !lapData}
+              style={{
+                width: "100%",
+                background: "var(--surface)",
+                border: "1px solid var(--border)",
+                color: "var(--text-primary)",
+                padding: "7px 12px",
+                borderRadius: "var(--radius-sm)",
+                fontSize: "0.85rem",
+                fontWeight: 600,
+                outline: "none",
+              }}
+            />
           </div>
         )}
 

@@ -2,7 +2,7 @@
 import os
 import pytest
 from src.api.session import get_session, reset_session
-from src.api.engine import evaluate_lap
+from src.api.engine import evaluate_lap, evaluate_sandbox, reset_pipeline_state
 from src.api.routers.race import setup_race, set_override
 from src.api.schemas import SetupRequest, OverrideRequest
 
@@ -91,3 +91,57 @@ async def test_adopt_alternate_strategy():
     clear_res = await set_override(OverrideRequest(action="clear"))
     assert clear_res["adopted_strategy_id"] is None
     assert session.adopted_strategy_id is None
+
+
+async def test_sandbox_simulation_executes_without_stub_fallback():
+    setup_race(SetupRequest(
+        race_file=RACE_FILE,
+        driver="VER",
+        profile="balanced",
+        rollouts=10,
+        horizon_laps=6,
+    ))
+    session = get_session()
+    await evaluate_lap(session, 1)
+    session.current_lap = 2  # Mirrors advance_lap incrementing current_lap after lap 1
+
+    res = await evaluate_sandbox(session, action="pit_next_lap", compound="HARD", stay_out_laps=3)
+    assert res["action"] == "pit_next_lap"
+    assert res["compound"] == "HARD"
+    assert res["expected_position"] >= 1.0
+    assert 0.0 <= res["score"] <= 1.0
+    assert 0.0 <= res["vs_ai_score"] <= 1.0
+
+
+async def test_setup_clears_previous_overrides_and_stay_out_override_works():
+    setup_race(SetupRequest(
+        race_file=RACE_FILE,
+        driver="VER",
+        profile="balanced",
+        rollouts=10,
+        horizon_laps=6,
+    ))
+    session = get_session()
+    await set_override(OverrideRequest(action="stay_out"))
+    assert session.active_override is not None
+    assert session.active_override["action"] == "stay_out"
+
+    # Evaluate lap 2 where target_lap == 2 (since initial current_lap == 1 -> pit_next/stay_out targets 2)
+    lap2 = await evaluate_lap(session, 2)
+    assert lap2["recommendation"]["action"] == "STAY_OUT"
+    assert session.active_override is None
+
+    # Arm another override, then reconfigure session via setup_race -> must clear overrides
+    await set_override(OverrideRequest(action="pit_next_lap", compound="SOFT"))
+    await set_override(OverrideRequest(action="adopt_strategy", strategy_id="S01"))
+    setup_race(SetupRequest(
+        race_file=RACE_FILE,
+        driver="VER",
+        profile="balanced",
+        rollouts=10,
+        horizon_laps=6,
+    ))
+    assert session.active_override is None
+    assert session.adopted_strategy_id is None
+    assert session.ego_driver_overrides is None
+    reset_pipeline_state()

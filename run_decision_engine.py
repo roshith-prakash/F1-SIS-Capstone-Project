@@ -90,10 +90,10 @@ def run_demo(profile: str = "balanced") -> None:
     print(f"Gap to Car Behind (P3 HAM)         : +2.7s")
     print(f"Risk Profile: {profile.upper()}\n")
 
-    # 1. Initialize State and Strategy Engine
+    # 1. Initialize State and Strategy Engine with full ML submodel ensemble
     state = build_sample_race_state(current_lap=20)
     cfg = StrategyEngineConfig(default_horizon_laps=10, default_n_rollouts=30, default_random_seed=42)
-    engine = StrategyEngine(config=cfg)
+    engine = StrategyEngine.load_with_default_models(config=cfg, default_profile=profile)
 
     print("--> 1. Running Strategy Engine Monte Carlo Rollouts...")
     se_result = engine.evaluate_race_state(state=state, ego_driver="VER")

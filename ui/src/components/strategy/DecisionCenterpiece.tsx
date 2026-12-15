@@ -378,7 +378,12 @@ export function DecisionCenterpiece() {
               Expected Position
             </div>
             <div className="font-mono" style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--text-primary)", marginTop: "1px" }}>
-              P{rec.expected_position.toFixed(1)} <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: 500 }}>± 0.6</span>
+              P{rec.expected_position.toFixed(1)}
+              {(rec.position_std ?? topStrat?.position_std) != null && (
+                <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: 500 }}>
+                  {" "}± {(rec.position_std ?? topStrat?.position_std)!.toFixed(1)}
+                </span>
+              )}
             </div>
           </div>
 

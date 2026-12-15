@@ -15,8 +15,8 @@ class SetupRequest(BaseModel):
     race_file: str           # relative path under data_fastf1_v1/laps/
     driver: str              # e.g. "VER"
     profile: str = "balanced"
-    rollouts: int = 15
-    horizon_laps: int = 8
+    rollouts: int = 20
+    horizon_laps: int = 16
 
 
 class SandboxRequest(BaseModel):
@@ -61,6 +61,7 @@ class StrategyItem(BaseModel):
     sc_position_advantage: float
     compounds: list[str]
     pit_laps: list[int]
+    position_std: Optional[float] = None
     is_user_adopted: Optional[bool] = False
 
 
@@ -68,6 +69,7 @@ class RecommendationPayload(BaseModel):
     action: str
     target_compound: Optional[str]
     expected_position: float
+    position_std: Optional[float] = None
     confidence: float
     score: float
     runner_up_name: str

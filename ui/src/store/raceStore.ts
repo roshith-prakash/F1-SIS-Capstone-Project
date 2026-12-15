@@ -65,7 +65,7 @@ const initialConfig: RaceConfig = {
   driver: "VER",
   profile: "balanced",
   rollouts: 20,
-  horizon_laps: 8,
+  horizon_laps: 16,
   raceName: "",
 };
 

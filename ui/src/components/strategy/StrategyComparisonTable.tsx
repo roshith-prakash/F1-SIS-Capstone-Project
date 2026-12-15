@@ -55,8 +55,8 @@ export function StrategyComparisonTable({
               Metric / Strategy
             </th>
             {displayStrats.map((s, idx) => {
-              const isRec = s.id === recommendedId || idx === 0;
               const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
+              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
               return (
                 <th
                   key={s.id}
@@ -121,7 +121,8 @@ export function StrategyComparisonTable({
               Expected Position
             </td>
             {displayStrats.map((s, idx) => {
-              const isRec = s.id === recommendedId || idx === 0;
+              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
+              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
               return (
                 <td
                   key={s.id}
@@ -147,7 +148,8 @@ export function StrategyComparisonTable({
               Win Probability P(Win)
             </td>
             {displayStrats.map((s, idx) => {
-              const isRec = s.id === recommendedId || idx === 0;
+              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
+              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
               return (
                 <td
                   key={s.id}
@@ -172,7 +174,8 @@ export function StrategyComparisonTable({
               Podium Probability P(Podium)
             </td>
             {displayStrats.map((s, idx) => {
-              const isRec = s.id === recommendedId || idx === 0;
+              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
+              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
               return (
                 <td
                   key={s.id}
@@ -197,7 +200,8 @@ export function StrategyComparisonTable({
               Tyre Cliff Exposure
             </td>
             {displayStrats.map((s, idx) => {
-              const isRec = s.id === recommendedId || idx === 0;
+              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
+              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
               const rLevel = s.tyre_risk > 0.65 ? "HIGH" : s.tyre_risk > 0.35 ? "MEDIUM" : "LOW";
               return (
                 <td
@@ -220,7 +224,8 @@ export function StrategyComparisonTable({
               SC Advantage
             </td>
             {displayStrats.map((s, idx) => {
-              const isRec = s.id === recommendedId || idx === 0;
+              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
+              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
               return (
                 <td
                   key={s.id}
@@ -245,8 +250,8 @@ export function StrategyComparisonTable({
               Strategic Directive
             </td>
             {displayStrats.map((s, idx) => {
-              const isRec = s.id === recommendedId || idx === 0;
               const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
+              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
 
               return (
                 <td

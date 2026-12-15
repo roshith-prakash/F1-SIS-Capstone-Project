@@ -61,8 +61,8 @@ export function SimulationConfig({
         </div>
         <input
           type="range"
-          min={3}
-          max={20}
+          min={5}
+          max={40}
           step={1}
           value={horizonLaps}
           onChange={(e) => onChangeHorizon(parseInt(e.target.value, 10))}

@@ -44,6 +44,82 @@ class OpponentModel:
         self.feature_names = feature_names or FEATURES_MODEL_C
         self.bayesian_updater = bayesian_updater or BayesianPitUpdater(lambda_=0.3)
         self.enable_bayesian = enable_bayesian
+        self._fast_owner: Any = None
+        self._fast_cal_folds: list[tuple[Any, tuple[int, int] | None, np.ndarray, np.ndarray]] | None = None
+        self._fast_booster: tuple[Any, tuple[int, int] | None] | None = None
+
+    def _predict_single_proba(self, feat_dict: dict[str, Any]) -> float:
+        """Predict raw/calibrated P(PIT) from a single feature dict via fast XGBoost inplace inference."""
+        owner = (self.calibrator, self.classifier)
+        if owner != self._fast_owner:
+            self._fast_owner = owner
+            self._fast_cal_folds = None
+            self._fast_booster = None
+            if self.calibrator is not None and hasattr(self.calibrator, "calibrated_classifiers_"):
+                folds: list[tuple[Any, tuple[int, int] | None, np.ndarray, np.ndarray]] = []
+                ok = True
+                for cc in getattr(self.calibrator, "calibrated_classifiers_", []):
+                    est = getattr(cc, "estimator", None)
+                    while hasattr(est, "estimator") and not isinstance(est, xgb.XGBModel):
+                        est = est.estimator
+                    cals = getattr(cc, "calibrators", None)
+                    if (
+                        isinstance(est, xgb.XGBModel)
+                        and cals
+                        and hasattr(cals[0], "X_thresholds_")
+                        and hasattr(cals[0], "y_thresholds_")
+                    ):
+                        try:
+                            b = est.get_booster()
+                            b.set_param({"nthread": 1})
+                            best_it = getattr(est, "best_iteration", None)
+                            it = (0, int(best_it) + 1) if best_it is not None else None
+                            folds.append((b, it, cals[0].X_thresholds_, cals[0].y_thresholds_))
+                        except Exception:
+                            ok = False
+                            break
+                    else:
+                        ok = False
+                        break
+                if ok and folds:
+                    self._fast_cal_folds = folds
+            elif self.calibrator is None and isinstance(self.classifier, xgb.XGBModel):
+                try:
+                    b = self.classifier.get_booster()
+                    b.set_param({"nthread": 1})
+                    best_it = getattr(self.classifier, "best_iteration", None)
+                    it = (0, int(best_it) + 1) if best_it is not None else None
+                    self._fast_booster = (b, it)
+                except Exception:
+                    self._fast_booster = None
+
+        if self._fast_cal_folds is not None:
+            arr = np.asarray(
+                [[0.0 if (v := feat_dict.get(c, 0.0)) is None else float(v) for c in self.feature_names]],
+                dtype=np.float32,
+            )
+            np.nan_to_num(arr, copy=False, nan=0.0)
+            total = 0.0
+            for b, it, x_t, y_t in self._fast_cal_folds:
+                raw = float(b.inplace_predict(arr, iteration_range=it)[0]) if it is not None else float(b.inplace_predict(arr)[0])
+                total += float(np.interp(raw, x_t, y_t))
+            return total / len(self._fast_cal_folds)
+
+        if self._fast_booster is not None:
+            b, it = self._fast_booster
+            arr = np.asarray(
+                [[0.0 if (v := feat_dict.get(c, 0.0)) is None else float(v) for c in self.feature_names]],
+                dtype=np.float32,
+            )
+            np.nan_to_num(arr, copy=False, nan=0.0)
+            return float(b.inplace_predict(arr, iteration_range=it)[0]) if it is not None else float(b.inplace_predict(arr)[0])
+
+        df_row = pd.DataFrame([feat_dict])[self.feature_names].fillna(0.0)
+        if self.calibrator is not None:
+            return float(self.calibrator.predict_proba(df_row)[0, 1])
+        if self.classifier is not None:
+            return float(self.classifier.predict_proba(df_row)[0, 1])
+        return 0.05
 
     @classmethod
     def load(
@@ -167,15 +243,7 @@ class OpponentModel:
                 feat_dict = {col: 0.0 for col in self.feature_names}
 
         # Model Inference
-        df_row = pd.DataFrame([feat_dict])[self.feature_names].fillna(0.0)
-
-        if self.calibrator is not None:
-            p_ml = float(self.calibrator.predict_proba(df_row)[0, 1])
-        elif self.classifier is not None:
-            p_ml = float(self.classifier.predict_proba(df_row)[0, 1])
-        else:
-            # Fallback empirical estimate
-            p_ml = 0.05
+        p_ml = self._predict_single_proba(feat_dict)
 
         # Bayesian Online Updating Layer (Online Evidence: pace residual anomaly & stint extension)
         if self.enable_bayesian and self.bayesian_updater is not None:

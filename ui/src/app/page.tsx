@@ -22,7 +22,7 @@ export default function SetupPage() {
   const [selectedDriver, setSelectedDriver] = useState<string>("VER");
   const [selectedProfile, setSelectedProfile] = useState<string>("balanced");
   const [rollouts, setRollouts] = useState<number>(20);
-  const [horizonLaps, setHorizonLaps] = useState<number>(8);
+  const [horizonLaps, setHorizonLaps] = useState<number>(16);
   const [isLaunching, setIsLaunching] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 

@@ -18,6 +18,14 @@ fastf1==3.8.1
 matplotlib==3.10.8
 seaborn==0.12.2
 
+# ── RL & Deep Learning ─────────────────────────────────────────────
+torch>=2.0.0
+gymnasium>=0.29.0
+
+# ── API Server ──────────────────────────────────────────────────────
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0
+
 # ── HTTP / Networking (fastf1 dependency) ──────────────────────────
 requests==2.31.0
 urllib3==2.1.0

@@ -25,7 +25,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 
 export default function LiveRaceDashboard() {
   const router = useRouter();
-  const { isConfigured, currentLap, totalLaps, lapData, isCalculating } = useRaceStore();
+  const { isConfigured, currentLap, totalLaps, lapData, isCalculating, socketStatus } = useRaceStore();
   const { advance } = useRaceSocket();
 
   // If user accesses directly without configuring, redirect to setup
@@ -35,12 +35,17 @@ export default function LiveRaceDashboard() {
     }
   }, [isConfigured, lapData, router]);
 
-  // Initial trigger for Lap 1 if not yet started
+  // Initial trigger for Lap 1 once WebSocket has settled (connected or errored)
   useEffect(() => {
-    if (isConfigured && !lapData && !isCalculating) {
+    if (
+      isConfigured &&
+      !lapData &&
+      !isCalculating &&
+      (socketStatus === "connected" || socketStatus === "error")
+    ) {
       advance();
     }
-  }, [isConfigured, lapData, isCalculating, advance]);
+  }, [isConfigured, lapData, isCalculating, socketStatus, advance]);
 
   const topStrat = lapData?.strategies?.[0];
 

@@ -71,32 +71,10 @@ async def race_websocket(websocket: WebSocket):
                     })
                     continue
 
-                if session.current_lap > session.total_laps:
-                    session.is_complete = True
-                    await session.send({
-                        "event": "race_complete",
-                        "total_laps": session.total_laps,
-                        "message": "Race complete!",
-                    })
+                if session.eval_lock.locked():
                     continue
 
-                lap = session.current_lap
-                await session.send({
-                    "event": "lap_start",
-                    "lap": lap,
-                    "total": session.total_laps,
-                })
-
-                try:
-                    payload = await evaluate_lap(session, lap)
-                    session.lap_cache[lap] = payload
-
-                    await session.send({
-                        "event": "lap_complete",
-                        "data": payload,
-                    })
-
-                    session.current_lap += 1
+                async with session.eval_lock:
                     if session.current_lap > session.total_laps:
                         session.is_complete = True
                         await session.send({
@@ -104,11 +82,37 @@ async def race_websocket(websocket: WebSocket):
                             "total_laps": session.total_laps,
                             "message": "Race complete!",
                         })
-                except Exception as err:
+                        continue
+
+                    lap = session.current_lap
                     await session.send({
-                        "event": "error",
-                        "message": f"Calculation error on Lap {lap}: {err}",
+                        "event": "lap_start",
+                        "lap": lap,
+                        "total": session.total_laps,
                     })
+
+                    try:
+                        payload = await evaluate_lap(session, lap)
+                        session.lap_cache[lap] = payload
+
+                        await session.send({
+                            "event": "lap_complete",
+                            "data": payload,
+                        })
+
+                        session.current_lap += 1
+                        if session.current_lap > session.total_laps:
+                            session.is_complete = True
+                            await session.send({
+                                "event": "race_complete",
+                                "total_laps": session.total_laps,
+                                "message": "Race complete!",
+                            })
+                    except Exception as err:
+                        await session.send({
+                            "event": "error",
+                            "message": f"Calculation error on Lap {lap}: {err}",
+                        })
 
     except WebSocketDisconnect:
         session.websockets.discard(websocket)

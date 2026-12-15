@@ -245,7 +245,8 @@ class RLDecisionPolicy:
             )
         self.q_net.to(self.device)
         self.q_net.eval()
-        self.encoder = StateEncoder()
+        resolved_state_dim = getattr(self.q_net, "state_dim", state_dim)
+        self.encoder = StateEncoder(extended=(resolved_state_dim == 16))
 
     def select_candidate_index(
         self,
@@ -364,12 +365,13 @@ class RLDecisionPolicy:
         )
 
         # Grab all candidate Q-values for explainability payload and downstream ranking
+        # Keep sufficient precision so sorting never mismatches unrounded argmax
         top_candidates_q: dict[str, float] = {}
         sorted_indices = np.argsort(-q_vals) if len(q_vals) > 0 else [best_idx]
         for idx in sorted_indices:
             if idx < len(strat_candidates):
                 cid = str(strat_candidates[idx].get("strategy_id", f"C{idx}"))
-                top_candidates_q[cid] = round(float(q_vals[idx]), 3)
+                top_candidates_q[cid] = float(q_vals[idx])
 
         summary = (
             f"RL Decision Policy ({self.architecture.capitalize()} DQN) selected strategy {best_id} "

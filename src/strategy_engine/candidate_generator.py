@@ -120,6 +120,25 @@ class CandidateStrategyGenerator:
         # 2. Validate current tyre can reach the first stop (hybrid or static)
         first_pit_lap = strategy.pit_laps[0] if strategy.pit_laps else total_laps
         laps_until_first_pit = first_pit_lap - curr_lap
+        cond = getattr(state, "current_conditions", None)
+        is_caution = bool(
+            cond
+            and (
+                getattr(cond, "has_safety_car", False)
+                or getattr(cond, "has_vsc", False)
+                or getattr(cond, "has_red_flag", False)
+            )
+        )
+        if (
+            strategy.pit_laps
+            and not is_caution
+            and (current_tyre_age + laps_until_first_pit) < self.config.minimum_stint_length
+            and (total_laps - curr_lap) >= self.config.minimum_stint_length
+        ):
+            return False, (
+                f"Opening stint ({current_tyre_age + laps_until_first_pit} laps) is shorter "
+                f"than minimum {self.config.minimum_stint_length} laps under green flag."
+            )
 
         viable, reason = self._is_stint_viable_hybrid(
             compound=current_compound,
@@ -210,13 +229,18 @@ class CandidateStrategyGenerator:
         curr_tyre_age = int(participant.tyre_life if participant and participant.tyre_life is not None else 1)
         prior_pit_count = int(participant.pit_count if participant and participant.pit_count is not None else 0)
 
+        stint_start_base = curr_lap - curr_tyre_age
+        max_life = self.config.get_max_tyre_age(curr_compound)
+        remaining_life_on_curr = max(0, max_life - curr_tyre_age)
+        min_stint = self.config.minimum_stint_length
+
         # Usable dry compounds
         available_compounds = [c for c in self.config.dry_compounds if c != curr_compound]
         if not available_compounds:
             available_compounds = ["HARD", "MEDIUM"]
 
         candidates: list[Strategy] = []
-        strat_counter = 1
+        seen_ids: set[str] = set()
 
         # Maximum future stops permitted given prior pit stops
         max_future_stops = max(0, max_stops - prior_pit_count)
@@ -225,33 +249,42 @@ class CandidateStrategyGenerator:
         # 1. ONE-STOP STRATEGY FAMILY (Only if within total stop budget)
         # ---------------------------------------------------------------------
         if max_future_stops >= 1:
-            # Determine nominal pit window based on tyre wear
-            max_life = self.config.get_max_tyre_age(curr_compound)
-            remaining_life_on_curr = max(0, max_life - curr_tyre_age)
+            # Anchor pit windows to fixed stint-start race laps so targets stay
+            # consistent lap-by-lap rather than drifting forward every lap.
+            remaining_from_stint = max(1, total_laps - stint_start_base)
+            early_anchor = stint_start_base + max(min_stint + 4, int(round(max_life * 0.55)))
+            nominal_anchor = stint_start_base + max(
+                min_stint + 6,
+                min(max_life - 6, int(round(remaining_from_stint * 0.46))),
+            )
+            overcut_anchor = stint_start_base + max(min_stint + 6, max_life - 2)
 
-            # Pit lap offsets to test
-            pit_lap_offsets: list[tuple[int, str, str]] = []
+            anchored_candidates: list[tuple[int, str, str]] = [
+                (curr_lap, "undercut", "Undercut Now"),
+                (early_anchor, "early", f"Early Window (L{early_anchor})"),
+                (nominal_anchor, "nominal", f"Nominal Window (L{nominal_anchor})"),
+                (overcut_anchor, "overcut", f"Overcut Extension (L{overcut_anchor})"),
+            ]
 
-            # A. Undercut Now: Pit this exact lap
-            pit_lap_offsets.append((0, "undercut", "Undercut Now"))
-
-            # B. Nominal Window: Pit in 3-5 laps (or near half of remaining tyre life)
-            if remaining_life_on_curr >= 3:
-                nominal_offset = min(remaining_life_on_curr - 2, max(2, remaining_life_on_curr // 2))
-                if nominal_offset > 0:
-                    pit_lap_offsets.append((nominal_offset, "nominal", f"Nominal Window (+{nominal_offset} laps)"))
-
-            # C. Stint Extension / Overcut: Pit near the end of current tyre life
-            if remaining_life_on_curr >= 6:
-                ext_offset = max(1, remaining_life_on_curr - 2)
-                if all(ext_offset != o[0] for o in pit_lap_offsets):
-                    pit_lap_offsets.append((ext_offset, "overcut", f"Overcut Extension (+{ext_offset} laps)"))
-
-            for offset, intent, desc in pit_lap_offsets:
-                pit_lap = curr_lap + offset
-                if pit_lap >= total_laps:
+            # Deduplicate by target race lap while preserving earliest intent
+            pit_lap_options: list[tuple[int, str, str]] = []
+            seen_pit_laps: set[int] = set()
+            for pit_lap, intent, desc in anchored_candidates:
+                if pit_lap < curr_lap or pit_lap >= total_laps:
                     continue
+                if pit_lap in seen_pit_laps:
+                    continue
+                seen_pit_laps.add(pit_lap)
+                pit_lap_options.append((pit_lap, intent, desc))
 
+            # If all fixed anchors are already behind curr_lap, keep one forward fallback if viable
+            if all(pl == curr_lap for pl, _, _ in pit_lap_options) and remaining_life_on_curr >= 4:
+                fwd_lap = min(total_laps - 1, curr_lap + max(2, remaining_life_on_curr - 2))
+                if fwd_lap > curr_lap and fwd_lap not in seen_pit_laps:
+                    pit_lap_options.append((fwd_lap, "overcut", f"Late Window (L{fwd_lap})"))
+
+            for pit_lap, intent, desc in pit_lap_options:
+                offset = pit_lap - curr_lap
                 for next_comp in available_compounds:
                     # Hybrid check: verify second stint is viable under degradation model
                     stint2_length = total_laps - pit_lap
@@ -263,14 +296,16 @@ class CandidateStrategyGenerator:
                     if not stint2_viable:
                         continue
 
-                    strat_id = f"S{strat_counter:02d}"
+                    strat_id = f"1S_{curr_compound[0]}{next_comp[0]}_L{pit_lap:02d}"
+                    if strat_id in seen_ids:
+                        continue
 
                     stints = [
                         StintPlan(
                             stint_number=prior_pit_count + 1,
                             compound=curr_compound,
                             target_laps=curr_tyre_age + offset,
-                            start_lap=curr_lap - curr_tyre_age,
+                            start_lap=stint_start_base,
                             end_lap=pit_lap,
                         ),
                         StintPlan(
@@ -301,25 +336,36 @@ class CandidateStrategyGenerator:
                     is_valid, _ = self.validate_strategy(strat, state, ego_driver)
                     if is_valid:
                         candidates.append(strat)
-                        strat_counter += 1
+                        seen_ids.add(strat_id)
 
         # ---------------------------------------------------------------------
         # 2. TWO-STOP STRATEGY FAMILY (If race distance and laps permit)
         # ---------------------------------------------------------------------
-        if max_future_stops >= 2 and remaining_laps >= (self.config.minimum_stint_length * 2 + 2):
-            # Test 2-stop combinations: e.g. Pit soon, then sprint stint
-            # Stop 1: curr_lap + 1 to 4 laps (or now)
-            # Stop 2: mid-way through remaining distance
-            stop1_options = [0, min(3, max(1, remaining_life_on_curr // 3))]
-            seen_offsets: set[int] = set()
-            for s1_off in stop1_options:
-                if s1_off in seen_offsets:
+        if max_future_stops >= 2 and remaining_laps >= (min_stint * 2 + 2):
+            # Anchor Stop 1 to fixed stint-split target laps instead of sliding curr_lap + 3
+            remaining_from_stint = max(1, total_laps - stint_start_base)
+            p1_nominal = stint_start_base + max(
+                min_stint + 4,
+                min(max_life - 8, int(round(remaining_from_stint * 0.32))),
+            )
+            p1_late = stint_start_base + max(
+                min_stint + 5,
+                min(max_life - 4, int(round(remaining_from_stint * 0.42))),
+            )
+
+            stop1_candidates = [curr_lap]
+            if curr_lap < p1_nominal < total_laps - (min_stint + 3):
+                stop1_candidates.append(p1_nominal)
+            elif curr_lap < p1_late < total_laps - (min_stint + 3):
+                stop1_candidates.append(p1_late)
+
+            seen_p1: set[int] = set()
+            for p1 in stop1_candidates:
+                if p1 in seen_p1 or p1 < curr_lap:
                     continue
-                seen_offsets.add(s1_off)
+                seen_p1.add(p1)
 
-                p1 = curr_lap + s1_off
-                p2 = p1 + max(self.config.minimum_stint_length + 2, (total_laps - p1) // 2)
-
+                p2 = p1 + max(min_stint + 2, (total_laps - p1) // 2)
                 if p2 >= total_laps - 2:
                     continue
 
@@ -353,14 +399,17 @@ class CandidateStrategyGenerator:
                         if not stint3_viable:
                             continue
 
-                        strat_id = f"S{strat_counter:02d}"
+                        strat_id = f"2S_{curr_compound[0]}{comp1[0]}{comp2[0]}_L{p1:02d}_L{p2:02d}"
+                        if strat_id in seen_ids:
+                            continue
 
+                        s1_off = p1 - curr_lap
                         stints = [
                             StintPlan(
                                 stint_number=prior_pit_count + 1,
                                 compound=curr_compound,
                                 target_laps=curr_tyre_age + s1_off,
-                                start_lap=curr_lap - curr_tyre_age,
+                                start_lap=stint_start_base,
                                 end_lap=p1,
                             ),
                             StintPlan(
@@ -397,42 +446,43 @@ class CandidateStrategyGenerator:
                         is_valid, _ = self.validate_strategy(strat, state, ego_driver)
                         if is_valid:
                             candidates.append(strat)
-                            strat_counter += 1
+                            seen_ids.add(strat_id)
 
         # ---------------------------------------------------------------------
         # 3. ZERO-STOP / NO MORE PITS (If driver already completed mandatory stop)
         # ---------------------------------------------------------------------
         if prior_pit_count >= 1:
-            strat_id = f"S{strat_counter:02d}"
-            strat = Strategy(
-                strategy_id=strat_id,
-                name=f"0-Stop: Stay Out to End ({curr_compound})",
-                num_stops=0,
-                pit_laps=[],
-                compounds=[],
-                stints=[
-                    StintPlan(
-                        stint_number=prior_pit_count,
-                        compound=curr_compound,
-                        target_laps=curr_tyre_age + remaining_laps,
-                        start_lap=curr_lap - curr_tyre_age,
-                        end_lap=total_laps,
-                    )
-                ],
-                horizon_laps=h_laps,
-                tactical_intent="track_position",
-                assumptions={"remaining_laps": remaining_laps},
-            )
-            is_valid, _ = self.validate_strategy(strat, state, ego_driver)
-            if is_valid:
-                candidates.append(strat)
-                strat_counter += 1
+            strat_id = f"0S_{curr_compound[0]}"
+            if strat_id not in seen_ids:
+                strat = Strategy(
+                    strategy_id=strat_id,
+                    name=f"0-Stop: Stay Out to End ({curr_compound})",
+                    num_stops=0,
+                    pit_laps=[],
+                    compounds=[],
+                    stints=[
+                        StintPlan(
+                            stint_number=prior_pit_count,
+                            compound=curr_compound,
+                            target_laps=curr_tyre_age + remaining_laps,
+                            start_lap=stint_start_base,
+                            end_lap=total_laps,
+                        )
+                    ],
+                    horizon_laps=h_laps,
+                    tactical_intent="track_position",
+                    assumptions={"remaining_laps": remaining_laps},
+                )
+                is_valid, _ = self.validate_strategy(strat, state, ego_driver)
+                if is_valid:
+                    candidates.append(strat)
+                    seen_ids.add(strat_id)
 
         # Fallback guarantee: if for any reason candidate list is empty, produce standard 1-stop
         if not candidates:
-            strat_id = "S01"
             fallback_comp = "HARD" if curr_compound != "HARD" else "MEDIUM"
             pit_lap = min(curr_lap + max(1, remaining_life_on_curr // 2), total_laps - 1)
+            strat_id = f"1S_{curr_compound[0]}{fallback_comp[0]}_L{pit_lap:02d}"
             strat = Strategy(
                 strategy_id=strat_id,
                 name=f"1-Stop Default: {curr_compound[0]}->{fallback_comp[0]} (Lap {pit_lap})",

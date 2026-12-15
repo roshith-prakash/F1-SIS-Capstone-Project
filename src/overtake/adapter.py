@@ -57,15 +57,170 @@ class OvertakeAdapter:
         # High-performance simulation inference caches
         self._cache: dict[tuple[Any, ...], float] = {}
         self._dirty_air_cache: dict[tuple[float, str], float] = {}
+        self._prewarmed_circuits: set[str] = set()
+        self._fast_owner: Any = None
+        self._fast_cal_folds: list[tuple[Any, tuple[int, int] | None, np.ndarray, np.ndarray]] | None = None
+        self._fast_booster: tuple[Any, tuple[int, int] | None] | None = None
 
         # If model/calibrator not supplied, attempt to load from disk
         if self.model is None or self.calibrator is None:
             self._load_artifacts()
 
+    def _ensure_fast_predictor(self) -> None:
+        owner = (self.calibrator, self.model)
+        if owner != self._fast_owner:
+            self._fast_owner = owner
+            self._fast_cal_folds = None
+            self._fast_booster = None
+
+            if self.calibrator is not None and hasattr(self.calibrator, "calibrated_classifiers_"):
+                folds: list[tuple[Any, tuple[int, int] | None, np.ndarray, np.ndarray]] = []
+                ok = True
+                for cc in getattr(self.calibrator, "calibrated_classifiers_", []):
+                    est = getattr(cc, "estimator", None)
+                    while hasattr(est, "estimator") and not isinstance(est, xgb.XGBModel):
+                        est = est.estimator
+                    cals = getattr(cc, "calibrators", None)
+                    if (
+                        isinstance(est, xgb.XGBModel)
+                        and cals
+                        and hasattr(cals[0], "X_thresholds_")
+                        and hasattr(cals[0], "y_thresholds_")
+                    ):
+                        try:
+                            b = est.get_booster()
+                            b.set_param({"nthread": 1})
+                            best_it = getattr(est, "best_iteration", None)
+                            it = (0, int(best_it) + 1) if best_it is not None else None
+                            folds.append((b, it, cals[0].X_thresholds_, cals[0].y_thresholds_))
+                        except Exception:
+                            ok = False
+                            break
+                    else:
+                        ok = False
+                        break
+                if ok and folds:
+                    self._fast_cal_folds = folds
+            elif self.calibrator is None and isinstance(self.model, xgb.XGBModel):
+                try:
+                    b = self.model.get_booster()
+                    b.set_param({"nthread": 1})
+                    best_it = getattr(self.model, "best_iteration", None)
+                    it = (0, int(best_it) + 1) if best_it is not None else None
+                    self._fast_booster = (b, it)
+                except Exception:
+                    self._fast_booster = None
+
+    def prewarm_circuit(self, circuit: str) -> None:
+        """Batch-precompute common quantized overtake lookup grid once per circuit."""
+        canon_circuit = resolve_circuit_name(circuit)
+        if canon_circuit in self._prewarmed_circuits:
+            return
+        self._ensure_fast_predictor()
+        if self._fast_cal_folds is None and self._fast_booster is None:
+            return
+
+        gaps = [round(i * 0.1, 1) for i in range(11)]
+        paces = [-0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5]
+        tyre_deltas = list(range(-12, 14, 2))
+        compounds = ("SOFT", "MEDIUM", "HARD")
+
+        rows: list[dict[str, Any]] = []
+        keys: list[tuple[Any, ...]] = []
+        drs_flags: list[bool] = []
+        for g in gaps:
+            for p in paces:
+                for t in tyre_deltas:
+                    for cb in compounds:
+                        for ca in compounds:
+                            for fresh in (False, True):
+                                for drs in (False, True):
+                                    key = (g, float(p), float(t), cb, ca, fresh, canon_circuit, False, drs)
+                                    if key in self._cache:
+                                        continue
+                                    rows.append(
+                                        compute_overtake_features(
+                                            gap_seconds=g,
+                                            pace_delta=float(p),
+                                            tyre_age_delta=float(t),
+                                            compound_behind=cb,
+                                            compound_ahead=ca,
+                                            is_fresh_tyre_behind=fresh,
+                                            circuit=circuit,
+                                            is_sc_restart=False,
+                                            is_sc=False,
+                                            is_vsc=False,
+                                            circuit_difficulty_map=self.circuit_difficulties,
+                                            is_drs_train=drs,
+                                        )
+                                    )
+                                    keys.append(key)
+                                    drs_flags.append(drs)
+
+        if not rows:
+            self._prewarmed_circuits.add(canon_circuit)
+            return
+
+        arr = np.asarray(
+            [[0.0 if (v := r.get(c, 0.0)) is None else float(v) for c in self.feature_names] for r in rows],
+            dtype=np.float32,
+        )
+        np.nan_to_num(arr, copy=False, nan=0.0)
+        if self._fast_cal_folds is not None:
+            probs = np.zeros(len(rows), dtype=np.float64)
+            for b, it, x_t, y_t in self._fast_cal_folds:
+                raw = b.inplace_predict(arr, iteration_range=it) if it is not None else b.inplace_predict(arr)
+                probs += np.interp(raw, x_t, y_t)
+            probs /= len(self._fast_cal_folds)
+        else:
+            b, it = self._fast_booster  # type: ignore[misc]
+            probs = np.asarray(
+                b.inplace_predict(arr, iteration_range=it) if it is not None else b.inplace_predict(arr),
+                dtype=np.float64,
+            )
+
+        for key, prob_val, drs in zip(keys, probs, drs_flags):
+            p_out = float(prob_val)
+            if drs:
+                p_out *= DRS_TRAIN_PROB_DAMPENING
+            self._cache[key] = float(np.clip(p_out, 0.001, 0.999))
+        self._prewarmed_circuits.add(canon_circuit)
+
+    def _predict_single_proba(self, feat_dict: dict[str, Any]) -> float:
+        """Predict overtake probability for a single feature dict using fast booster+interp when available."""
+        self._ensure_fast_predictor()
+
+        if self._fast_cal_folds is not None:
+            arr = np.asarray(
+                [[0.0 if (v := feat_dict.get(c, 0.0)) is None else float(v) for c in self.feature_names]],
+                dtype=np.float32,
+            )
+            np.nan_to_num(arr, copy=False, nan=0.0)
+            total = 0.0
+            for b, it, x_t, y_t in self._fast_cal_folds:
+                raw = float(b.inplace_predict(arr, iteration_range=it)[0]) if it is not None else float(b.inplace_predict(arr)[0])
+                total += float(np.interp(raw, x_t, y_t))
+            return total / len(self._fast_cal_folds)
+
+        if self._fast_booster is not None:
+            b, it = self._fast_booster
+            arr = np.asarray(
+                [[0.0 if (v := feat_dict.get(c, 0.0)) is None else float(v) for c in self.feature_names]],
+                dtype=np.float32,
+            )
+            np.nan_to_num(arr, copy=False, nan=0.0)
+            return float(b.inplace_predict(arr, iteration_range=it)[0]) if it is not None else float(b.inplace_predict(arr)[0])
+
+        df_row = pd.DataFrame([feat_dict])[self.feature_names].fillna(0.0)
+        if self.calibrator is not None:
+            return float(self.calibrator.predict_proba(df_row)[0, 1])
+        return float(self.model.predict_proba(df_row)[0, 1])
+
     def clear_cache(self) -> None:
         """Clear model memoization caches."""
         self._cache.clear()
         self._dirty_air_cache.clear()
+        self._prewarmed_circuits.clear()
 
     def _load_artifacts(self) -> None:
         """Load trained XGBoost model, calibrator, metadata, and circuit difficulties."""
@@ -212,12 +367,7 @@ class OvertakeAdapter:
                     gap_ahead_to_lead=gap_ahead_to_lead,
                     is_drs_train=in_drs_train,
                 )
-                df_row = pd.DataFrame([feat_dict])[self.feature_names].fillna(0.0)
-
-                if self.calibrator is not None:
-                    p_overtake = float(self.calibrator.predict_proba(df_row)[0, 1])
-                else:
-                    p_overtake = float(self.model.predict_proba(df_row)[0, 1])
+                p_overtake = self._predict_single_proba(feat_dict)
 
                 # If trapped in a DRS train, apply empirical 54.6% dampening
                 if in_drs_train:
