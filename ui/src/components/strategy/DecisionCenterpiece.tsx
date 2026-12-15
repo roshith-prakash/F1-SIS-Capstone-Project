@@ -6,24 +6,24 @@ import { useRaceSocket } from "@/hooks/useRaceSocket";
 import { CompoundBadge } from "@/components/ui/CompoundBadge";
 import { ConfidenceIndicator } from "@/components/ui/ConfidenceIndicator";
 import { RiskIndicator } from "@/components/ui/RiskIndicator";
-import { formatScore, formatPosition } from "@/lib/formatters";
+import { formatScore } from "@/lib/formatters";
 
 export function DecisionCenterpiece() {
   const {
     lapData,
     currentLap,
-    totalLaps,
     config,
-    lastEvaluationTimeMs,
     activeOverride,
     adoptedStrategyId,
     isCalculating,
   } = useRaceStore();
   const { armOverride } = useRaceSocket();
 
+  const [showOverride, setShowOverride] = useState<boolean>(false);
   const [overrideAction, setOverrideAction] = useState<string>("pit_next_lap");
   const [overrideCompound, setOverrideCompound] = useState<string>("MEDIUM");
   const [overrideArming, setOverrideArming] = useState<boolean>(false);
+
   const rec = lapData?.recommendation;
 
   if (!rec) {
@@ -31,20 +31,19 @@ export function DecisionCenterpiece() {
       <div
         className="sis-card"
         style={{
-          border: "1px dashed var(--border)",
-          padding: "36px 24px",
+          padding: "40px 24px",
           textAlign: "center",
-          background: "var(--surface)",
+          borderStyle: "dashed",
         }}
       >
-        <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-muted)", letterSpacing: "0.08em" }}>
+        <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
           Decision Engine Standby
         </div>
-        <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text-primary)", marginTop: "6px" }}>
-          Awaiting Initial Race Observation
+        <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text-primary)", marginTop: "6px" }}>
+          Awaiting initial race telemetry
         </div>
         <p style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: "4px" }}>
-          Advance to Lap 1 to begin Monte Carlo strategy evaluation and tactical directives.
+          Evaluating Lap 1 strategy candidates...
         </p>
       </div>
     );
@@ -55,198 +54,92 @@ export function DecisionCenterpiece() {
   const ego = lapData?.participants ? lapData.participants[config.driver] : null;
   const currentPos = ego?.position ?? rec.expected_position;
   const gain = currentPos - rec.expected_position;
-  const gainFormatted = gain > 0.05 ? `+${gain.toFixed(1)} pos` : gain < -0.05 ? `${gain.toFixed(1)} pos` : "Track Pos";
+  const gainFormatted = gain > 0.05 ? `+${gain.toFixed(1)} pos` : gain < -0.05 ? `${gain.toFixed(1)} pos` : "Even";
 
-  // Derive semantic risk level from top strategy tyre and traffic risk
   const topStrat = lapData?.strategies?.[0];
   const tyreRisk = topStrat?.tyre_risk ?? 0.3;
   const riskLevel = tyreRisk > 0.65 ? "HIGH" : tyreRisk > 0.35 ? "MEDIUM" : "LOW";
 
-  // Active planned strategy derivation
   const plannedCompounds = rec.planned_compounds || topStrat?.compounds || [ego?.compound || "MEDIUM", rec.target_compound || "HARD"];
   const plannedPitLaps = rec.planned_pit_laps || topStrat?.pit_laps || (rec.target_pit_lap ? [rec.target_pit_lap] : []);
   const targetPitLap = rec.target_pit_lap ?? (plannedPitLaps.find((l) => l >= currentLap) ?? plannedPitLaps[0] ?? null);
   const targetCompound = rec.target_compound || (plannedCompounds.length > 1 ? plannedCompounds[plannedCompounds.length - 1] : "HARD");
-  const stratName = rec.planned_strategy_name || topStrat?.name || (plannedPitLaps.length > 1 ? "2-Stop Strategy" : "1-Stop Strategy");
+  const stratName = rec.planned_strategy_name || topStrat?.name || "Active Strategy";
   const currentCompound = ego?.compound || plannedCompounds[0] || "MEDIUM";
 
-  const compoundFlowText = plannedCompounds.join(" ➔ ");
   let strategyNarrative = "";
-  let statusChip = "PLANNED";
-  let statusChipColor = "var(--color-info)";
+  let statusChip = "Planned";
 
   if (targetPitLap) {
     if (currentLap < targetPitLap) {
       const lapsRemaining = targetPitLap - currentLap;
-      strategyNarrative = `Using a ${compoundFlowText} strategy with pitting on Lap ${targetPitLap} for ${targetCompound} (${lapsRemaining} lap${lapsRemaining === 1 ? "" : "s"} until pit window).`;
-      statusChip = `PIT LAP ${targetPitLap}`;
-      statusChipColor = lapsRemaining <= 3 ? "var(--color-warning)" : "var(--color-info)";
+      strategyNarrative = `Target Lap ${targetPitLap} box for ${targetCompound} (${lapsRemaining} lap${lapsRemaining === 1 ? "" : "s"} away).`;
+      statusChip = `Pit L${targetPitLap}`;
     } else if (currentLap === targetPitLap || isPit) {
-      strategyNarrative = `Executing pit stop on Lap ${currentLap}: Switching from ${currentCompound} to ${targetCompound} compound as planned.`;
-      statusChip = "BOX NOW";
-      statusChipColor = "var(--f1-red)";
+      strategyNarrative = `Box on Lap ${currentLap} to switch from ${currentCompound} to ${targetCompound}.`;
+      statusChip = "Box now";
     } else {
-      strategyNarrative = `Final Stint Active: Running ${currentCompound} compound to the chequered flag (no further stops scheduled).`;
-      statusChip = "FINAL STINT";
-      statusChipColor = "var(--color-success)";
+      strategyNarrative = `Running ${currentCompound} to the chequered flag.`;
+      statusChip = "Final stint";
     }
   } else {
-    strategyNarrative = `Running continuous stint on ${currentCompound} compound to race finish.`;
-    statusChip = "NO STOPS";
-    statusChipColor = "var(--color-success)";
+    strategyNarrative = `Running ${currentCompound} to the finish with no scheduled stops.`;
+    statusChip = "Zero stop";
   }
 
-  // Synthesize impact factor weights based on model outputs
-  const reasons = rec.explanation || [];
-  const undercutProb = lapData?.event_probabilities?.undercut_success ?? (isPit ? 0.75 : 0.30);
-  const undercutPct = Math.round(undercutProb * 100);
-  const scProbH3 = lapData?.sc_probabilities?.p_sc_h3 ?? 0.05;
-  const scExposurePct = Math.min(100, Math.round(scProbH3 * 100 * 2.5));
-
-  const factors = [
-    {
-      factor: "Tyre Degradation",
-      impact: tyreRisk > 0.5 ? "HIGH IMPACT" : "MODERATE IMPACT",
-      pct: Math.min(95, Math.round(tyreRisk * 100)),
-      color: tyreRisk > 0.5 ? "var(--color-danger)" : "var(--color-warning)",
-    },
-    {
-      factor: "Undercut Opportunity",
-      impact: undercutPct > 50 ? "HIGH IMPACT" : "LOW IMPACT",
-      pct: undercutPct,
-      color: undercutPct > 50 ? "var(--color-info)" : "var(--text-muted)",
-    },
-    {
-      factor: "Pit-Exit Traffic Clearance",
-      impact: (topStrat?.traffic_risk ?? 0.2) < 0.35 ? "CLEAR WINDOW" : "TRAFFIC RISK",
-      pct: Math.round((1 - (topStrat?.traffic_risk ?? 0.2)) * 100),
-      color: (topStrat?.traffic_risk ?? 0.2) < 0.35 ? "var(--color-success)" : "var(--color-warning)",
-    },
-    {
-      factor: "Safety Car Exposure",
-      impact: scProbH3 > 0.10 ? "ELEVATED" : "NOMINAL",
-      pct: scExposurePct,
-      color: scProbH3 > 0.10 ? "var(--color-warning)" : "var(--text-muted)",
-    },
-  ];
+  const reasons = (rec.explanation || []).slice(0, 3);
 
   return (
     <div
       className="sis-card fade-in"
       style={{
-        border: `1.5px solid ${isPit ? "var(--f1-red)" : "var(--border-strong)"}`,
-        boxShadow: isPit ? "0 2px 10px rgba(225, 6, 0, 0.08)" : "var(--shadow-sm)",
-        background: "var(--surface)",
-        position: "relative",
-        padding: "20px 24px",
+        borderColor: isPit ? "var(--f1-red-border)" : "var(--border)",
+        gap: "18px",
       }}
     >
-      {/* Header Bar */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+      {/* Top Meta Row */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <span
-            style={{
-              fontSize: "0.72rem",
-              fontWeight: 800,
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              color: "var(--text-muted)",
-            }}
-          >
-            DECISION ENGINE · LAP {currentLap}
-          </span>
-          {(rec.evaluation_time_ms ?? lastEvaluationTimeMs) && (
-            <span
-              className="font-mono"
-              style={{
-                fontSize: "0.68rem",
-                fontWeight: 700,
-                color: "var(--color-info)",
-                background: "var(--surface-secondary)",
-                border: "1px solid var(--border-subtle)",
-                borderRadius: "var(--radius-pill)",
-                padding: "1px 6px",
-              }}
-              title={`Total Strategy Pipeline Latency: ${rec.evaluation_time_ms ?? lastEvaluationTimeMs}ms`}
-            >
-              ⚡ {(rec.evaluation_time_ms ?? lastEvaluationTimeMs)! < 1000
-                ? `${Math.round((rec.evaluation_time_ms ?? lastEvaluationTimeMs)!)}ms`
-                : `${(((rec.evaluation_time_ms ?? lastEvaluationTimeMs)!) / 1000).toFixed(2)}s`}
-            </span>
-          )}
+          <span className="sis-card-title">Recommendation · Lap {currentLap}</span>
           {rec.changed_from_last_lap && (
             <span
               className="font-mono"
               style={{
                 fontSize: "0.68rem",
-                fontWeight: 800,
+                fontWeight: 600,
                 background: "var(--color-warning-bg)",
                 color: "var(--color-warning)",
-                border: "1px solid var(--color-warning-border)",
+                padding: "1px 7px",
                 borderRadius: "var(--radius-pill)",
-                padding: "2px 8px",
               }}
             >
-              CALL CHANGED
+              Updated
             </span>
           )}
         </div>
-
-        <RiskIndicator level={riskLevel} size="sm" label="RISK" />
+        <RiskIndicator level={riskLevel} label="Risk" size="sm" />
       </div>
 
-      {/* Armed Override Banner */}
+      {/* Active Override or Adopted Plan Banner */}
       {activeOverride && (
         <div
-          className="fade-in"
           style={{
-            background: "color-mix(in srgb, var(--f1-red) 12%, var(--surface))",
-            border: "1.5px solid var(--f1-red)",
+            background: "var(--f1-red-subtle)",
+            border: "1px solid var(--f1-red-border)",
             borderRadius: "var(--radius-md)",
-            padding: "12px 16px",
-            marginBottom: "16px",
+            padding: "10px 14px",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            flexWrap: "wrap",
-            gap: "12px",
-            boxShadow: "0 0 12px rgba(225, 6, 0, 0.15)",
+            gap: "10px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ fontSize: "1.3rem" }}>⚡</span>
-            <div>
-              <div
-                style={{
-                  fontSize: "0.7rem",
-                  fontWeight: 900,
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                  color: "var(--f1-red)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-              >
-                <span>USER TACTICAL OVERRIDE ARMED</span>
-                <span
-                  style={{
-                    width: "8px",
-                    height: "8px",
-                    borderRadius: "50%",
-                    background: "var(--f1-red)",
-                    display: "inline-block",
-                  }}
-                />
-              </div>
-              <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
-                {activeOverride.action === "stay_out"
-                  ? `Forcing STAY OUT on Lap ${activeOverride.target_lap ?? currentLap + 1} (extending current stint)`
-                  : `Forcing PIT STOP on Lap ${activeOverride.target_lap ?? currentLap + 1} for ${activeOverride.compound || "NEW"} tyre`}
-              </div>
-            </div>
+          <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--f1-red)" }}>
+            Manual override armed:{" "}
+            {activeOverride.action === "stay_out"
+              ? `Stay out on Lap ${activeOverride.target_lap ?? currentLap + 1}`
+              : `Box on Lap ${activeOverride.target_lap ?? currentLap + 1} (${activeOverride.compound || "NEW"})`}
           </div>
-
           <button
             type="button"
             onClick={async () => {
@@ -258,44 +151,30 @@ export function DecisionCenterpiece() {
               }
             }}
             disabled={isCalculating || overrideArming}
-            style={{
-              background: "var(--surface)",
-              border: "1px solid var(--border-strong)",
-              color: "var(--text-primary)",
-              padding: "6px 14px",
-              borderRadius: "var(--radius-sm)",
-              fontSize: "0.75rem",
-              fontWeight: 700,
-              cursor: isCalculating ? "not-allowed" : "pointer",
-              transition: "all 0.15s ease",
-            }}
+            className="btn-secondary"
+            style={{ padding: "4px 10px", fontSize: "0.74rem" }}
           >
-            ✕ Cancel Override (Revert to AI)
+            Cancel
           </button>
         </div>
       )}
 
-      {/* Adopted Strategy Indicator */}
       {adoptedStrategyId && (
         <div
-          className="fade-in"
           style={{
-            background: "color-mix(in srgb, var(--color-purple) 12%, var(--surface))",
+            background: "var(--color-purple-bg)",
             border: "1px solid var(--color-purple-border)",
-            borderRadius: "var(--radius-sm)",
+            borderRadius: "var(--radius-md)",
             padding: "8px 14px",
-            marginBottom: "14px",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: "10px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <span style={{ fontSize: "0.85rem" }}>🧭</span>
-            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--color-purple)" }}>
-              User Adopted Plan Active: {stratName}
-            </span>
-          </div>
+          <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--color-purple)" }}>
+            Adopted plan: {stratName}
+          </span>
           <button
             type="button"
             onClick={async () => {
@@ -308,55 +187,45 @@ export function DecisionCenterpiece() {
             }}
             disabled={isCalculating || overrideArming}
             style={{
-              background: "transparent",
+              background: "none",
               border: "none",
-              color: "var(--text-muted)",
-              fontSize: "0.72rem",
+              color: "var(--color-purple)",
+              fontSize: "0.76rem",
+              fontWeight: 600,
               cursor: "pointer",
               textDecoration: "underline",
-              fontWeight: 600,
             }}
           >
-            Reset to AI Recommended
+            Revert to AI
           </button>
         </div>
       )}
 
-      {/* Recommended Action Core */}
+      {/* Primary Action & Metrics */}
       <div
         style={{
           display: "flex",
           flexWrap: "wrap",
-          alignItems: "center",
           justifyContent: "space-between",
+          alignItems: "center",
           gap: "16px",
-          padding: "16px 20px",
-          background: isPit ? "var(--f1-red-subtle)" : "var(--surface-secondary)",
+          padding: "18px 20px",
           borderRadius: "var(--radius-md)",
-          border: `1px solid ${isPit ? "var(--f1-red-border)" : "var(--border)"}`,
-          marginBottom: "16px",
+          background: isPit ? "var(--f1-red-subtle)" : "var(--surface-secondary)",
+          border: `1px solid ${isPit ? "var(--f1-red-border)" : "var(--border-subtle)"}`,
         }}
       >
         <div>
-          <div
-            style={{
-              fontSize: "0.7rem",
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.06em",
-              color: isPit ? "var(--f1-red)" : "var(--text-secondary)",
-              marginBottom: "2px",
-            }}
-          >
-            RECOMMENDED ACTION
+          <div style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            Call
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "2px" }}>
             <span
               className="font-mono"
               style={{
-                fontSize: "1.85rem",
-                fontWeight: 900,
-                letterSpacing: "-0.01em",
+                fontSize: "1.9rem",
+                fontWeight: 700,
+                letterSpacing: "-0.02em",
                 color: isPit ? "var(--f1-red)" : "var(--text-primary)",
               }}
             >
@@ -364,23 +233,22 @@ export function DecisionCenterpiece() {
             </span>
             {isPit && rec.target_compound && (
               <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                <span style={{ fontSize: "1.1rem", color: "var(--text-muted)" }}>→</span>
-                <CompoundBadge compound={rec.target_compound} size="lg" showLabel />
+                <span style={{ color: "var(--text-muted)" }}>→</span>
+                <CompoundBadge compound={rec.target_compound} size="md" showLabel />
               </div>
             )}
           </div>
         </div>
 
-        {/* Quantified Metrics Box */}
-        <div style={{ display: "flex", gap: "20px" }}>
+        <div style={{ display: "flex", gap: "24px" }}>
           <div>
-            <div style={{ fontSize: "0.68rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-muted)" }}>
-              Expected Position
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 500 }}>
+              Expected Finish
             </div>
-            <div className="font-mono" style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--text-primary)", marginTop: "1px" }}>
+            <div className="font-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
               P{rec.expected_position.toFixed(1)}
               {(rec.position_std ?? topStrat?.position_std) != null && (
-                <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: 500 }}>
+                <span style={{ fontSize: "0.76rem", color: "var(--text-muted)", fontWeight: 500 }}>
                   {" "}± {(rec.position_std ?? topStrat?.position_std)!.toFixed(1)}
                 </span>
               )}
@@ -388,16 +256,16 @@ export function DecisionCenterpiece() {
           </div>
 
           <div>
-            <div style={{ fontSize: "0.68rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-muted)" }}>
-              Projected Delta
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 500 }}>
+              Net Delta
             </div>
             <div
               className="font-mono"
               style={{
-                fontSize: "1.25rem",
-                fontWeight: 800,
-                color: gain >= 0 ? "var(--color-success)" : "var(--color-danger)",
-                marginTop: "1px",
+                fontSize: "1.2rem",
+                fontWeight: 700,
+                color: gain > 0.05 ? "var(--color-success)" : gain < -0.05 ? "var(--color-danger)" : "var(--text-primary)",
+                marginTop: "2px",
               }}
             >
               {gainFormatted}
@@ -406,366 +274,163 @@ export function DecisionCenterpiece() {
         </div>
       </div>
 
-      {/* Active Strategy Directive & Gameplan Banner */}
+      {/* Planned Sequence */}
       <div
         style={{
-          background: "var(--surface-secondary)",
-          border: "1px solid var(--border-strong)",
-          borderRadius: "var(--radius-md)",
-          padding: "14px 18px",
-          marginBottom: "16px",
-          position: "relative",
-          boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+          paddingBottom: "16px",
+          borderBottom: "1px solid var(--border-subtle)",
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <span style={{ fontSize: "0.85rem" }}>🗺</span>
-            <span
-              style={{
-                fontSize: "0.7rem",
-                fontWeight: 800,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                color: "var(--text-secondary)",
-              }}
-            >
-              ACTIVE STRATEGY DIRECTIVE
-            </span>
-            <span
-              style={{
-                fontSize: "0.68rem",
-                color: "var(--text-muted)",
-                fontWeight: 600,
-              }}
-            >
-              · {stratName}
-            </span>
-          </div>
-
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+          <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text-primary)" }}>
+            {stratName}
+          </span>
           <span
             className="font-mono"
             style={{
-              fontSize: "0.68rem",
-              fontWeight: 800,
+              fontSize: "0.7rem",
+              fontWeight: 600,
+              color: isPit ? "var(--f1-red)" : "var(--text-secondary)",
+              background: "var(--surface-secondary)",
               padding: "2px 8px",
               borderRadius: "var(--radius-pill)",
-              background: `color-mix(in srgb, ${statusChipColor} 15%, transparent)`,
-              color: statusChipColor,
-              border: `1px solid color-mix(in srgb, ${statusChipColor} 35%, transparent)`,
             }}
           >
             {statusChip}
           </span>
         </div>
 
-        {/* Compound Stint Progression Chain */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "10px",
-            marginBottom: "10px",
-            padding: "8px 12px",
-            background: "var(--surface)",
-            borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border-subtle)",
-          }}
-        >
-          {plannedCompounds.map((comp, idx) => {
-            const pitLap = plannedPitLaps[idx];
-            const isCurrentStint =
-              (idx === 0 && (!plannedPitLaps[0] || currentLap <= plannedPitLaps[0])) ||
-              (idx > 0 && currentLap > (plannedPitLaps[idx - 1] ?? 0) && (!pitLap || currentLap <= pitLap));
-
-            return (
-              <React.Fragment key={idx}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "3px 8px",
-                    borderRadius: "var(--radius-sm)",
-                    background: isCurrentStint ? "var(--surface-secondary)" : "transparent",
-                    border: isCurrentStint ? "1px solid var(--border-strong)" : "1px solid transparent",
-                  }}
-                >
-                  <CompoundBadge compound={comp} size="sm" showLabel />
-                  {isCurrentStint && (
-                    <span
-                      style={{
-                        fontSize: "0.65rem",
-                        fontWeight: 800,
-                        color: "var(--color-success)",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.04em",
-                      }}
-                    >
-                      (ACTIVE)
-                    </span>
-                  )}
-                </div>
-
-                {idx < plannedCompounds.length - 1 && (
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>➔</span>
-                    <span
-                      className="font-mono"
-                      style={{
-                        fontSize: "0.7rem",
-                        fontWeight: 700,
-                        color: "var(--text-secondary)",
-                        background: "var(--surface-secondary)",
-                        padding: "2px 6px",
-                        borderRadius: "4px",
-                        border: "1px dashed var(--border)",
-                      }}
-                    >
-                      🏁 Pit Lap {plannedPitLaps[idx] ?? targetPitLap ?? "?"}
-                    </span>
-                    <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>➔</span>
-                  </div>
-                )}
-              </React.Fragment>
-            );
-          })}
-        </div>
-
-        {/* Plain-English Strategy Narrative */}
-        <div
-          style={{
-            fontSize: "0.82rem",
-            color: "var(--text-primary)",
-            lineHeight: 1.45,
-            borderLeft: `3px solid ${statusChipColor}`,
-            paddingLeft: "10px",
-            fontWeight: 500,
-          }}
-        >
-          {strategyNarrative}
-        </div>
-      </div>
-
-      {/* Confidence and Score Grid */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: "14px",
-          marginBottom: "16px",
-          paddingBottom: "16px",
-          borderBottom: "1px solid var(--border-subtle)",
-        }}
-      >
-        <ConfidenceIndicator confidence={rec.confidence} />
-
-        <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-muted)", letterSpacing: "0.06em" }}>
-              Score Advantage vs P2
-            </span>
-            <span className="font-mono" style={{ fontSize: "0.82rem", fontWeight: 800, color: "var(--color-success)" }}>
-              +{rec.score_delta >= 0 ? rec.score_delta.toFixed(3) : "0.000"}
-            </span>
-          </div>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-            Utility Score: <strong className="font-mono" style={{ color: "var(--text-primary)" }}>{formatScore(rec.score)}</strong> (vs runner-up {rec.runner_up_name || "Alt"})
-          </div>
-        </div>
-      </div>
-
-      {/* Why This Decision? Explanatory Factors */}
-      <div>
-        <div
-          style={{
-            fontSize: "0.72rem",
-            fontWeight: 800,
-            textTransform: "uppercase",
-            letterSpacing: "0.06em",
-            color: "var(--text-muted)",
-            marginBottom: "8px",
-          }}
-        >
-          WHY THIS DECISION? (PRIMARY INFLUENCING FACTORS)
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          {factors.map((f, idx) => (
-            <div key={idx} style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <span style={{ width: "170px", fontSize: "0.78rem", fontWeight: 500, color: "var(--text-primary)" }}>
-                {f.factor}
-              </span>
-              <div
-                style={{
-                  flex: 1,
-                  height: "5px",
-                  background: "var(--surface-secondary)",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: "var(--radius-pill)",
-                  overflow: "hidden",
-                }}
-              >
-                <div
-                  style={{
-                    width: `${f.pct}%`,
-                    height: "100%",
-                    background: f.color,
-                    borderRadius: "var(--radius-pill)",
-                  }}
-                />
-              </div>
-              <span
-                className="font-mono"
-                style={{
-                  width: "120px",
-                  textAlign: "right",
-                  fontSize: "0.7rem",
-                  fontWeight: 700,
-                  color: f.color,
-                }}
-              >
-                {f.impact}
-              </span>
-            </div>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+          {plannedCompounds.map((comp, idx) => (
+            <React.Fragment key={idx}>
+              <CompoundBadge compound={comp} size="sm" showLabel />
+              {idx < plannedCompounds.length - 1 && (
+                <span className="font-mono" style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                  — L{plannedPitLaps[idx] ?? targetPitLap ?? "?"} →
+                </span>
+              )}
+            </React.Fragment>
           ))}
         </div>
 
-        {/* Natural Language Bullet Reasons */}
-        {reasons.length > 0 && (
-          <div
-            style={{
-              marginTop: "12px",
-              padding: "10px 14px",
-              background: "var(--surface-secondary)",
-              borderRadius: "var(--radius-sm)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "4px" }}>
-              {reasons.map((r, i) => (
-                <li key={i} style={{ fontSize: "0.78rem", color: "var(--text-secondary)", display: "flex", alignItems: "baseline", gap: "6px" }}>
-                  <span style={{ color: "var(--f1-red)", fontSize: "0.85rem" }}>•</span>
-                  <span>{r}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <p style={{ fontSize: "0.82rem", color: "var(--text-secondary)", lineHeight: 1.45 }}>
+          {strategyNarrative}
+        </p>
       </div>
 
-      {/* Pit Wall Tactical Override Bar */}
-      <div
-        style={{
-          marginTop: "20px",
-          padding: "14px 18px",
-          background: "var(--surface-secondary)",
-          borderRadius: "var(--radius-md)",
-          border: "1px solid var(--border-strong)",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <span style={{ fontSize: "1rem" }}>🎮</span>
-            <span
-              style={{
-                fontSize: "0.72rem",
-                fontWeight: 800,
-                textTransform: "uppercase",
-                letterSpacing: "0.08em",
-                color: "var(--text-secondary)",
-              }}
-            >
-              Pit Wall Tactical Directive (Manual Override)
+      {/* Confidence & Margin */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px", alignItems: "center" }}>
+        <ConfidenceIndicator confidence={rec.confidence} />
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.74rem" }}>
+            <span style={{ color: "var(--text-muted)", fontWeight: 500 }}>Margin vs 2nd</span>
+            <span className="font-mono" style={{ fontWeight: 600, color: "var(--color-success)" }}>
+              +{rec.score_delta >= 0 ? rec.score_delta.toFixed(3) : "0.000"}
             </span>
           </div>
-          <span style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
-            Arm pit call or stint extension for next lap execution
-          </span>
+          <div style={{ fontSize: "0.74rem", color: "var(--text-secondary)" }}>
+            Score <span className="font-mono" style={{ fontWeight: 600, color: "var(--text-primary)" }}>{formatScore(rec.score)}</span> vs {rec.runner_up_name || "Alt"}
+          </div>
         </div>
+      </div>
 
-        <div
+      {/* Concise Reasoning */}
+      {reasons.length > 0 && (
+        <ul
           style={{
-            display: "grid",
-            gridTemplateColumns: overrideAction === "stay_out" ? "1.4fr 1fr" : "1.2fr 1fr 1fr",
-            gap: "10px",
-            alignItems: "end",
+            listStyle: "none",
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+            paddingTop: "14px",
+            borderTop: "1px solid var(--border-subtle)",
           }}
         >
-          <div>
-            <label
-              style={{
-                fontSize: "0.68rem",
-                fontWeight: 700,
-                textTransform: "uppercase",
-                color: "var(--text-muted)",
-                display: "block",
-                marginBottom: "4px",
-              }}
-            >
-              Action Directive
-            </label>
+          {reasons.map((r, i) => (
+            <li key={i} style={{ fontSize: "0.8rem", color: "var(--text-secondary)", display: "flex", alignItems: "baseline", gap: "8px" }}>
+              <span style={{ color: "var(--text-muted)" }}>·</span>
+              <span>{r}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Subtle Collapsible Manual Override */}
+      <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: "12px" }}>
+        <button
+          type="button"
+          onClick={() => setShowOverride((prev) => !prev)}
+          style={{
+            background: "none",
+            border: "none",
+            padding: 0,
+            fontSize: "0.78rem",
+            fontWeight: 500,
+            color: "var(--text-secondary)",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          <span>{showOverride ? "− Hide Manual Override" : "+ Manual Pit Wall Override"}</span>
+        </button>
+
+        {showOverride && (
+          <div
+            className="fade-in"
+            style={{
+              marginTop: "12px",
+              display: "grid",
+              gridTemplateColumns: overrideAction === "stay_out" ? "1.4fr auto" : "1.2fr 1fr auto",
+              gap: "8px",
+              alignItems: "center",
+            }}
+          >
             <select
               value={overrideAction}
               onChange={(e) => setOverrideAction(e.target.value)}
               disabled={isCalculating || overrideArming}
               style={{
-                width: "100%",
-                background: "var(--surface)",
+                background: "var(--surface-secondary)",
                 border: "1px solid var(--border)",
                 color: "var(--text-primary)",
-                padding: "8px 12px",
+                padding: "7px 10px",
                 borderRadius: "var(--radius-sm)",
-                fontSize: "0.82rem",
-                fontWeight: 600,
+                fontSize: "0.8rem",
                 outline: "none",
               }}
             >
-              <option value="pit_next_lap">Pit Next Lap (Lap {currentLap + 1})</option>
-              <option value="pit_this_lap">Box Immediately (Lap {currentLap})</option>
-              <option value="stay_out">Stay Out (Extend Current Stint)</option>
+              <option value="pit_next_lap">Pit Next Lap (L{currentLap + 1})</option>
+              <option value="pit_this_lap">Pit Immediately (L{currentLap})</option>
+              <option value="stay_out">Stay Out (L{currentLap + 1})</option>
             </select>
-          </div>
 
-          {overrideAction !== "stay_out" && (
-            <div>
-              <label
-                style={{
-                  fontSize: "0.68rem",
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  color: "var(--text-muted)",
-                  display: "block",
-                  marginBottom: "4px",
-                }}
-              >
-                Fitted Compound
-              </label>
+            {overrideAction !== "stay_out" && (
               <select
                 value={overrideCompound}
                 onChange={(e) => setOverrideCompound(e.target.value)}
                 disabled={isCalculating || overrideArming}
                 style={{
-                  width: "100%",
-                  background: "var(--surface)",
+                  background: "var(--surface-secondary)",
                   border: "1px solid var(--border)",
                   color: "var(--text-primary)",
-                  padding: "8px 12px",
+                  padding: "7px 10px",
                   borderRadius: "var(--radius-sm)",
-                  fontSize: "0.82rem",
-                  fontWeight: 600,
+                  fontSize: "0.8rem",
                   outline: "none",
                 }}
               >
-                <option value="HARD">HARD (C2 / White)</option>
-                <option value="MEDIUM">MEDIUM (C3 / Yellow)</option>
-                <option value="SOFT">SOFT (C4 / Red)</option>
+                <option value="HARD">Hard</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="SOFT">Soft</option>
               </select>
-            </div>
-          )}
+            )}
 
-          <div>
             <button
               type="button"
               onClick={async () => {
@@ -781,19 +446,12 @@ export function DecisionCenterpiece() {
               }}
               disabled={isCalculating || overrideArming}
               className="btn-primary"
-              style={{
-                width: "100%",
-                height: "36px",
-                fontSize: "0.8rem",
-                fontWeight: 800,
-                letterSpacing: "0.04em",
-                background: "var(--f1-red)",
-              }}
+              style={{ padding: "7px 14px", fontSize: "0.78rem" }}
             >
-              {overrideArming ? "ARMING..." : "⚡ ARM OVERRIDE"}
+              {overrideArming ? "Arming..." : "Arm Override"}
             </button>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

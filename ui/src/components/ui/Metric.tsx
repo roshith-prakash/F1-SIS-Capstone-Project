@@ -24,44 +24,30 @@ export function Metric({
   size = "md",
 }: MetricProps) {
   const valueSizes = {
-    md: "1.25rem",
-    lg: "1.65rem",
-    xl: "2.1rem",
+    md: "1.15rem",
+    lg: "1.35rem",
+    xl: "1.55rem",
   };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "3px",
-      }}
-    >
+    <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
       <div
         style={{
-          fontSize: "0.68rem",
-          fontWeight: 700,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
+          fontSize: "0.7rem",
+          fontWeight: 500,
           color: "var(--text-muted)",
         }}
       >
         {label}
       </div>
 
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          gap: "8px",
-        }}
-      >
+      <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
         <div
           className="font-mono"
           style={{
             fontSize: valueSizes[size],
-            fontWeight: 800,
-            lineHeight: 1.15,
+            fontWeight: 700,
+            lineHeight: 1.2,
             color: highlight ? "var(--f1-red)" : "var(--text-primary)",
             letterSpacing: "-0.02em",
           }}
@@ -73,8 +59,8 @@ export function Metric({
           <span
             className="font-mono"
             style={{
-              fontSize: "0.75rem",
-              fontWeight: 700,
+              fontSize: "0.74rem",
+              fontWeight: 600,
               color: delta.neutral
                 ? "var(--text-muted)"
                 : delta.positive
@@ -88,13 +74,7 @@ export function Metric({
       </div>
 
       {subValue && (
-        <div
-          style={{
-            fontSize: "0.75rem",
-            color: "var(--text-secondary)",
-            marginTop: "1px",
-          }}
-        >
+        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
           {subValue}
         </div>
       )}
@@ -112,13 +92,12 @@ export function MetricGrid({ children, columns = 4 }: MetricGridProps) {
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: `repeat(${columns}, 1fr)`,
+        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
         gap: "16px",
-        padding: "14px 16px",
+        padding: "16px 20px",
         background: "var(--surface)",
         border: "1px solid var(--border)",
         borderRadius: "var(--radius-lg)",
-        boxShadow: "var(--shadow-xs)",
       }}
     >
       {children}

@@ -20,85 +20,48 @@ export function RiskIndicator({
   const normLevel = (level || "LOW").toUpperCase() as RiskLevel;
 
   let color = "var(--color-success)";
-  let bg = "var(--color-success-bg)";
-  let border = "var(--color-success-border)";
-  let symbol = "✓";
-
-  switch (normLevel) {
-    case "LOW":
-      color = "var(--color-success)";
-      bg = "var(--color-success-bg)";
-      border = "var(--color-success-border)";
-      symbol = "✓";
-      break;
-    case "MEDIUM":
-      color = "var(--color-warning)";
-      bg = "var(--color-warning-bg)";
-      border = "var(--color-warning-border)";
-      symbol = "▲";
-      break;
-    case "HIGH":
-      color = "var(--color-danger)";
-      bg = "var(--color-danger-bg)";
-      border = "var(--color-danger-border)";
-      symbol = "⚠";
-      break;
-    case "CRITICAL":
-      color = "#991B1B";
-      bg = "#FEE2E2";
-      border = "#F87171";
-      symbol = "!";
-      break;
-  }
+  if (normLevel === "MEDIUM") color = "var(--color-warning)";
+  else if (normLevel === "HIGH" || normLevel === "CRITICAL") color = "var(--color-danger)";
 
   const isSmall = size === "sm";
+  const textLabel = normLevel.charAt(0) + normLevel.slice(1).toLowerCase();
 
   return (
-    <div
+    <span
       style={{
         display: "inline-flex",
         alignItems: "center",
-        justifyContent: "space-between",
-        gap: "8px",
+        gap: "6px",
+        fontSize: isSmall ? "0.74rem" : "0.78rem",
       }}
     >
       {label && (
-        <span
-          style={{
-            fontSize: isSmall ? "0.75rem" : "0.8rem",
-            color: "var(--text-secondary)",
-            fontWeight: 500,
-          }}
-        >
-          {label}
-        </span>
+        <span style={{ color: "var(--text-muted)", fontWeight: 500 }}>{label}</span>
       )}
-
       <span
-        className="font-mono"
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: "4px",
-          padding: isSmall ? "1px 6px" : "2px 8px",
-          borderRadius: "var(--radius-pill)",
-          background: bg,
-          color: color,
-          border: `1px solid ${border}`,
-          fontSize: isSmall ? "0.68rem" : "0.72rem",
-          fontWeight: 700,
-          letterSpacing: "0.04em",
-          lineHeight: 1.2,
+          gap: "5px",
+          fontWeight: 600,
+          color,
         }}
       >
-        <span>{symbol}</span>
-        <span>{normLevel}</span>
+        <span
+          style={{
+            width: "6px",
+            height: "6px",
+            borderRadius: "50%",
+            background: color,
+          }}
+        />
+        <span>{textLabel}</span>
         {score !== undefined && (
-          <span style={{ opacity: 0.8, marginLeft: "2px" }}>
-            ({score.toFixed(2)})
+          <span className="font-mono" style={{ color: "var(--text-muted)", fontWeight: 500 }}>
+            {score.toFixed(2)}
           </span>
         )}
       </span>
-    </div>
+    </span>
   );
 }

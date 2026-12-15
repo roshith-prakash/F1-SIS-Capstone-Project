@@ -14,34 +14,23 @@ export function DriverSelector({
   onSelectDriver,
 }: DriverSelectorProps) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <label
-          style={{
-            fontSize: "0.74rem",
-            fontWeight: 700,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
-            color: "var(--text-muted)",
-          }}
-        >
-          Select Focus Driver (Ego)
-        </label>
-        <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
-          Telemetry focus locked for session
-        </span>
-      </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+      <label
+        style={{
+          fontSize: "0.74rem",
+          fontWeight: 600,
+          color: "var(--text-secondary)",
+        }}
+      >
+        Focus Driver
+      </label>
 
       <div
         style={{
           display: "flex",
           flexWrap: "wrap",
-          gap: "8px",
-          background: "var(--surface-secondary)",
-          padding: "12px",
-          borderRadius: "var(--radius-md)",
-          border: "1px solid var(--border)",
-          maxHeight: "130px",
+          gap: "6px",
+          maxHeight: "120px",
           overflowY: "auto",
         }}
       >
@@ -54,16 +43,15 @@ export function DriverSelector({
               onClick={() => onSelectDriver(drv)}
               className="font-mono"
               style={{
-                background: isSelected ? "var(--f1-red)" : "var(--surface)",
+                background: isSelected ? "var(--text-primary)" : "var(--surface)",
                 color: isSelected ? "#FFFFFF" : "var(--text-primary)",
-                border: `1px solid ${isSelected ? "var(--f1-red)" : "var(--border)"}`,
+                border: `1px solid ${isSelected ? "var(--text-primary)" : "var(--border)"}`,
                 borderRadius: "var(--radius-sm)",
-                padding: "6px 12px",
-                fontSize: "0.85rem",
-                fontWeight: 700,
+                padding: "5px 10px",
+                fontSize: "0.78rem",
+                fontWeight: 600,
                 cursor: "pointer",
-                transition: "all 0.15s ease",
-                boxShadow: isSelected ? "var(--shadow-sm)" : "var(--shadow-xs)",
+                transition: "all 0.12s ease",
               }}
             >
               {drv}

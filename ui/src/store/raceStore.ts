@@ -32,6 +32,11 @@ interface RaceStoreState {
   lapData: LapCompletePayload | null;
   lastAction: string | null;
 
+  // Multi-lap batch simulation
+  batchRemaining: number;
+  batchTotal: number;
+  batchDone: number;
+
   // History & Replay
   lapHistory: HistoryLap[];
 
@@ -57,6 +62,8 @@ interface RaceStoreState {
   setAdoptedStrategyId: (id: string | null) => void;
   setSocketStatus: (status: "disconnected" | "connecting" | "connected" | "error") => void;
   setError: (err: string | null) => void;
+  startBatch: (count: number) => void;
+  cancelBatch: () => void;
   resetSession: () => void;
 }
 
@@ -87,6 +94,10 @@ export const useRaceStore = create<RaceStoreState>((set) => ({
   totalLaps: 0,
   lapData: null,
   lastAction: null,
+
+  batchRemaining: 0,
+  batchTotal: 0,
+  batchDone: 0,
 
   lapHistory: [],
 
@@ -150,6 +161,11 @@ export const useRaceStore = create<RaceStoreState>((set) => ({
         nextHistory.push(historyItem);
       }
 
+      const nextRemaining = state.batchRemaining > 0 && !payload.race_complete
+        ? state.batchRemaining - 1
+        : 0;
+      const nextDone = state.batchRemaining > 0 ? state.batchDone + 1 : 0;
+
       return {
         isCalculating: false,
         calculatingLap: null,
@@ -165,6 +181,9 @@ export const useRaceStore = create<RaceStoreState>((set) => ({
         activeOverride: payload.active_override ?? null,
         adoptedStrategyId: payload.adopted_strategy_id ?? state.adoptedStrategyId,
         lapHistory: nextHistory,
+        batchRemaining: nextRemaining,
+        batchDone: nextRemaining > 0 ? nextDone : 0,
+        batchTotal: nextRemaining > 0 ? state.batchTotal : 0,
         error: null,
       };
     }),
@@ -173,6 +192,9 @@ export const useRaceStore = create<RaceStoreState>((set) => ({
     set((state) => ({
       isRaceComplete: true,
       isCalculating: false,
+      batchRemaining: 0,
+      batchTotal: 0,
+      batchDone: 0,
       totalLaps: totalLaps ?? state.totalLaps,
     })),
 
@@ -186,7 +208,24 @@ export const useRaceStore = create<RaceStoreState>((set) => ({
 
   setSocketStatus: (status) => set({ socketStatus: status }),
 
-  setError: (err) => set({ error: err, isCalculating: false }),
+  setError: (err) => set({ error: err, isCalculating: false, batchRemaining: 0, batchTotal: 0, batchDone: 0 }),
+
+  startBatch: (count) =>
+    set((state) => {
+      if (state.isRaceComplete || count <= 0) return state;
+      return {
+        batchRemaining: count,
+        batchTotal: count,
+        batchDone: 0,
+      };
+    }),
+
+  cancelBatch: () =>
+    set({
+      batchRemaining: 0,
+      batchTotal: 0,
+      batchDone: 0,
+    }),
 
   resetSession: () =>
     set({
@@ -203,6 +242,9 @@ export const useRaceStore = create<RaceStoreState>((set) => ({
       totalLaps: 0,
       lapData: null,
       lastAction: null,
+      batchRemaining: 0,
+      batchTotal: 0,
+      batchDone: 0,
       lapHistory: [],
       sandboxLoading: false,
       sandboxResult: null,

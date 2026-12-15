@@ -4,6 +4,7 @@ import React from "react";
 import type { StrategyItem } from "@/types/race";
 import { useRaceStore } from "@/store/raceStore";
 import { useRaceSocket } from "@/hooks/useRaceSocket";
+import { CompoundBadge } from "@/components/ui/CompoundBadge";
 import { RiskIndicator } from "@/components/ui/RiskIndicator";
 import { formatPosition, formatPct, formatScore } from "@/lib/formatters";
 
@@ -21,14 +22,13 @@ export function StrategyComparisonTable({
 
   if (!strategies || strategies.length === 0) {
     return (
-      <div style={{ padding: "20px", textAlign: "center", color: "var(--text-muted)", fontSize: "0.82rem" }}>
-        No strategies available for comparison.
+      <div style={{ padding: "24px", textAlign: "center", color: "var(--text-muted)", fontSize: "0.82rem" }}>
+        No strategies evaluated yet.
       </div>
     );
   }
 
-  // Take top 3 strategies for side-by-side comparison
-  const displayStrats = strategies.slice(0, 3);
+  const displayStrats = strategies.slice(0, 6);
 
   return (
     <div style={{ overflowX: "auto" }}>
@@ -36,275 +36,135 @@ export function StrategyComparisonTable({
         style={{
           width: "100%",
           borderCollapse: "collapse",
-          fontSize: "0.8rem",
+          fontSize: "0.82rem",
           textAlign: "left",
         }}
       >
         <thead>
-          <tr style={{ borderBottom: "1.5px solid var(--border)" }}>
-            <th
-              style={{
-                padding: "8px 12px",
-                fontSize: "0.7rem",
-                fontWeight: 700,
-                color: "var(--text-muted)",
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-              }}
-            >
-              Metric / Strategy
-            </th>
-            {displayStrats.map((s, idx) => {
-              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
-              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
-              return (
-                <th
-                  key={s.id}
-                  style={{
-                    padding: "8px 14px",
-                    background: isRec ? "var(--f1-red-subtle)" : "transparent",
-                    borderLeft: "1px solid var(--border-subtle)",
-                    borderRight: isRec ? "1px solid var(--f1-red-border)" : "none",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span
-                      style={{
-                        fontWeight: 800,
-                        color: isRec ? "var(--f1-red)" : "var(--text-primary)",
-                      }}
-                    >
-                      {s.name}
-                    </span>
-                    {isAdopted ? (
+          <tr style={{ borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <th style={{ padding: "8px 10px", fontWeight: 600 }}>#</th>
+            <th style={{ padding: "8px 10px", fontWeight: 600 }}>Plan</th>
+            <th style={{ padding: "8px 10px", fontWeight: 600 }}>Compounds</th>
+            <th style={{ padding: "8px 10px", fontWeight: 600 }}>Exp Pos</th>
+            <th style={{ padding: "8px 10px", fontWeight: 600 }}>Win / Pod</th>
+            <th style={{ padding: "8px 10px", fontWeight: 600 }}>Tyre Risk</th>
+            <th style={{ padding: "8px 10px", fontWeight: 600 }}>Score</th>
+            <th style={{ padding: "8px 10px", fontWeight: 600, textAlign: "right" }}>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {displayStrats.map((s, idx) => {
+            const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
+            const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
+            const rLevel = s.tyre_risk > 0.65 ? "HIGH" : s.tyre_risk > 0.35 ? "MEDIUM" : "LOW";
+
+            return (
+              <tr
+                key={s.id}
+                style={{
+                  borderBottom: "1px solid var(--border-subtle)",
+                  background: isRec ? "var(--f1-red-subtle)" : isAdopted ? "var(--color-purple-bg)" : "transparent",
+                }}
+              >
+                <td className="font-mono" style={{ padding: "12px 10px", fontWeight: 700, color: isRec ? "var(--f1-red)" : "var(--text-muted)" }}>
+                  {s.rank ?? idx + 1}
+                </td>
+
+                <td style={{ padding: "12px 10px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{s.name}</span>
+                    {isRec && (
                       <span
                         className="font-mono"
                         style={{
-                          fontSize: "0.62rem",
-                          fontWeight: 800,
-                          background: "var(--color-purple)",
-                          color: "#fff",
+                          fontSize: "0.64rem",
+                          fontWeight: 600,
+                          color: "var(--f1-red)",
+                          border: "1px solid var(--f1-red-border)",
+                          background: "var(--surface)",
                           padding: "1px 6px",
                           borderRadius: "var(--radius-pill)",
                         }}
                       >
-                        ✓ ADOPTED
+                        Active
                       </span>
-                    ) : isRec ? (
+                    )}
+                    {isAdopted && (
                       <span
                         className="font-mono"
                         style={{
-                          fontSize: "0.62rem",
-                          fontWeight: 800,
-                          background: "var(--f1-red)",
-                          color: "#fff",
-                          padding: "1px 5px",
+                          fontSize: "0.64rem",
+                          fontWeight: 600,
+                          color: "var(--color-purple)",
+                          border: "1px solid var(--color-purple-border)",
+                          background: "var(--surface)",
+                          padding: "1px 6px",
                           borderRadius: "var(--radius-pill)",
                         }}
                       >
-                        RECOMMENDED
+                        Adopted
                       </span>
-                    ) : null}
+                    )}
                   </div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "2px" }}>
-                    {s.tactical_intent.toUpperCase()} · Score {formatScore(s.score)}
+                </td>
+
+                <td style={{ padding: "12px 10px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                    {s.compounds.map((cmp, cIdx) => (
+                      <React.Fragment key={cIdx}>
+                        <CompoundBadge compound={cmp} size="sm" />
+                        {cIdx < s.compounds.length - 1 && (
+                          <span style={{ color: "var(--text-dim)", fontSize: "0.7rem" }}>→</span>
+                        )}
+                      </React.Fragment>
+                    ))}
                   </div>
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {/* Expected Finish Position */}
-          <tr style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-            <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-              Expected Position
-            </td>
-            {displayStrats.map((s, idx) => {
-              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
-              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
-              return (
-                <td
-                  key={s.id}
-                  className="font-mono"
-                  style={{
-                    padding: "10px 14px",
-                    fontWeight: 800,
-                    fontSize: "0.95rem",
-                    color: isRec ? "var(--f1-red)" : "var(--text-primary)",
-                    background: isRec ? "var(--f1-red-subtle)" : "transparent",
-                    borderLeft: "1px solid var(--border-subtle)",
-                  }}
-                >
+                </td>
+
+                <td className="font-mono" style={{ padding: "12px 10px", fontWeight: 600, color: "var(--text-primary)" }}>
                   {formatPosition(s.expected_position)}
                 </td>
-              );
-            })}
-          </tr>
 
-          {/* Win Probability */}
-          <tr style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-            <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-              Win Probability P(Win)
-            </td>
-            {displayStrats.map((s, idx) => {
-              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
-              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
-              return (
-                <td
-                  key={s.id}
-                  className="font-mono"
-                  style={{
-                    padding: "10px 14px",
-                    fontWeight: 700,
-                    color: s.p_win > 0.2 ? "var(--color-danger)" : "var(--text-primary)",
-                    background: isRec ? "var(--f1-red-subtle)" : "transparent",
-                    borderLeft: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  {formatPct(s.p_win)}
+                <td className="font-mono" style={{ padding: "12px 10px", color: "var(--text-secondary)" }}>
+                  {formatPct(s.p_win)} / {formatPct(s.p_podium)}
                 </td>
-              );
-            })}
-          </tr>
 
-          {/* Podium Probability */}
-          <tr style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-            <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-              Podium Probability P(Podium)
-            </td>
-            {displayStrats.map((s, idx) => {
-              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
-              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
-              return (
-                <td
-                  key={s.id}
-                  className="font-mono"
-                  style={{
-                    padding: "10px 14px",
-                    fontWeight: 700,
-                    color: s.p_podium > 0.5 ? "var(--color-warning)" : "var(--text-primary)",
-                    background: isRec ? "var(--f1-red-subtle)" : "transparent",
-                    borderLeft: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  {formatPct(s.p_podium)}
-                </td>
-              );
-            })}
-          </tr>
-
-          {/* Tyre Risk */}
-          <tr style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-            <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-              Tyre Cliff Exposure
-            </td>
-            {displayStrats.map((s, idx) => {
-              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
-              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
-              const rLevel = s.tyre_risk > 0.65 ? "HIGH" : s.tyre_risk > 0.35 ? "MEDIUM" : "LOW";
-              return (
-                <td
-                  key={s.id}
-                  style={{
-                    padding: "10px 14px",
-                    background: isRec ? "var(--f1-red-subtle)" : "transparent",
-                    borderLeft: "1px solid var(--border-subtle)",
-                  }}
-                >
+                <td style={{ padding: "12px 10px" }}>
                   <RiskIndicator level={rLevel} score={s.tyre_risk} size="sm" />
                 </td>
-              );
-            })}
-          </tr>
 
-          {/* Safety Car Delta Advantage */}
-          <tr style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-            <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-              SC Advantage
-            </td>
-            {displayStrats.map((s, idx) => {
-              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
-              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
-              return (
-                <td
-                  key={s.id}
-                  className="font-mono"
-                  style={{
-                    padding: "10px 14px",
-                    fontWeight: 700,
-                    color: s.sc_position_advantage > 0 ? "var(--color-success)" : "var(--text-secondary)",
-                    background: isRec ? "var(--f1-red-subtle)" : "transparent",
-                    borderLeft: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  {s.sc_position_advantage > 0 ? `+${s.sc_position_advantage.toFixed(1)} pos` : `${s.sc_position_advantage.toFixed(1)} pos`}
+                <td className="font-mono" style={{ padding: "12px 10px", fontWeight: 600, color: "var(--text-primary)" }}>
+                  {formatScore(s.score)}
                 </td>
-              );
-            })}
-          </tr>
 
-          {/* Strategic Adoption Row */}
-          <tr style={{ borderTop: "1.5px solid var(--border)" }}>
-            <td style={{ padding: "10px 12px", fontWeight: 700, color: "var(--text-secondary)", fontSize: "0.75rem", textTransform: "uppercase" }}>
-              Strategic Directive
-            </td>
-            {displayStrats.map((s, idx) => {
-              const isAdopted = s.is_user_adopted || s.id === adoptedStrategyId;
-              const isRec = !isAdopted && (s.id === recommendedId || idx === 0);
-
-              return (
-                <td
-                  key={s.id}
-                  style={{
-                    padding: "10px 14px",
-                    background: isRec ? "var(--f1-red-subtle)" : "transparent",
-                    borderLeft: "1px solid var(--border-subtle)",
-                  }}
-                >
+                <td style={{ padding: "12px 10px", textAlign: "right" }}>
                   {isAdopted ? (
                     <button
                       type="button"
                       onClick={() => armOverride("clear")}
                       disabled={isCalculating}
-                      style={{
-                        padding: "6px 12px",
-                        fontSize: "0.72rem",
-                        fontWeight: 700,
-                        borderRadius: "var(--radius-sm)",
-                        border: "1px solid var(--color-purple-border)",
-                        background: "var(--surface)",
-                        color: "var(--color-purple)",
-                        cursor: isCalculating ? "not-allowed" : "pointer",
-                        width: "100%",
-                      }}
+                      className="btn-secondary"
+                      style={{ padding: "4px 10px", fontSize: "0.74rem" }}
                     >
-                      ✕ Revert to AI
+                      Revert
                     </button>
-                  ) : (
+                  ) : !isRec ? (
                     <button
                       type="button"
                       onClick={() => armOverride("adopt_strategy", undefined, s.id)}
                       disabled={isCalculating}
-                      style={{
-                        padding: "6px 12px",
-                        fontSize: "0.72rem",
-                        fontWeight: 700,
-                        borderRadius: "var(--radius-sm)",
-                        border: "1px solid var(--border-strong)",
-                        background: isRec ? "var(--surface-secondary)" : "var(--surface)",
-                        color: "var(--text-primary)",
-                        cursor: isCalculating ? "not-allowed" : "pointer",
-                        width: "100%",
-                      }}
+                      className="btn-secondary"
+                      style={{ padding: "4px 10px", fontSize: "0.74rem" }}
                     >
-                      {isRec ? "✓ Active AI Plan" : "🎯 Adopt Plan"}
+                      Adopt
                     </button>
+                  ) : (
+                    <span style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>—</span>
                   )}
                 </td>
-              );
-            })}
-          </tr>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

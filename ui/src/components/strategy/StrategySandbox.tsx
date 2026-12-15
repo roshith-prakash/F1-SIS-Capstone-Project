@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import { useRaceStore } from "@/store/raceStore";
 import { useRaceSocket } from "@/hooks/useRaceSocket";
 import { simulateSandboxScenario } from "@/lib/api";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatPosition, formatScore } from "@/lib/formatters";
 
 export function StrategySandbox() {
@@ -24,7 +23,7 @@ export function StrategySandbox() {
       const res = await simulateSandboxScenario(action, compound, stayOutLaps);
       setSandboxResult(res);
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to run sandbox simulation");
+      setErrorMsg(err.message || "Failed to run simulation");
     } finally {
       setSandboxLoading(false);
     }
@@ -33,36 +32,25 @@ export function StrategySandbox() {
   const isPitAction = action === "pit_this_lap" || action === "pit_next_lap";
 
   return (
-    <div className="sis-card" style={{ marginTop: "16px", padding: "18px 20px" }}>
-      <div className="sis-card-header">
-        <div className="sis-card-title">
-          <span>📐</span>
-          <span>Strategy Sandbox · What-If Hypothetical Scenario Tester</span>
-        </div>
-        <StatusBadge type="simulated" size="sm" />
+    <div className="sis-card" style={{ gap: "16px" }}>
+      <div className="sis-card-header" style={{ marginBottom: 0 }}>
+        <span className="sis-card-title">What-If Sandbox</span>
+        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+          Test an alternative call against the active AI plan
+        </span>
       </div>
 
-      <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginBottom: "14px" }}>
-        Simulate an alternative strategic call and evaluate its Monte Carlo outcome against the baseline AI directive.
-      </div>
-
-      {/* Control Row */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 140px 180px",
-          gap: "12px",
+          gridTemplateColumns: "1fr 160px auto",
+          gap: "10px",
           alignItems: "end",
-          background: "var(--surface-secondary)",
-          padding: "14px 16px",
-          borderRadius: "var(--radius-md)",
-          border: "1px solid var(--border)",
         }}
       >
-        {/* Action Select */}
         <div>
-          <label style={{ fontSize: "0.7rem", color: "var(--text-muted)", textTransform: "uppercase", display: "block", marginBottom: "4px", fontWeight: 700 }}>
-            Hypothetical Tactical Move
+          <label style={{ fontSize: "0.72rem", color: "var(--text-muted)", display: "block", marginBottom: "4px", fontWeight: 500 }}>
+            Action
           </label>
           <select
             value={action}
@@ -70,27 +58,25 @@ export function StrategySandbox() {
             disabled={sandboxLoading || !lapData}
             style={{
               width: "100%",
-              background: "var(--surface)",
+              background: "var(--surface-secondary)",
               border: "1px solid var(--border)",
               color: "var(--text-primary)",
-              padding: "8px 12px",
+              padding: "8px 10px",
               borderRadius: "var(--radius-sm)",
-              fontSize: "0.85rem",
-              fontWeight: 600,
+              fontSize: "0.84rem",
               outline: "none",
             }}
           >
             <option value="pit_next_lap">Pit Next Lap</option>
-            <option value="pit_this_lap">Pit This Lap (Immediate Box)</option>
-            <option value="stay_out">Stay Out (Extend Current Stint)</option>
+            <option value="pit_this_lap">Pit This Lap</option>
+            <option value="stay_out">Stay Out</option>
           </select>
         </div>
 
-        {/* Compound Select (if pitting) or Stay Out Laps (if extending stint) */}
         {isPitAction ? (
           <div>
-            <label style={{ fontSize: "0.7rem", color: "var(--text-muted)", textTransform: "uppercase", display: "block", marginBottom: "4px", fontWeight: 700 }}>
-              Fitted Compound
+            <label style={{ fontSize: "0.72rem", color: "var(--text-muted)", display: "block", marginBottom: "4px", fontWeight: 500 }}>
+              Compound
             </label>
             <select
               value={compound}
@@ -98,24 +84,23 @@ export function StrategySandbox() {
               disabled={sandboxLoading || !lapData}
               style={{
                 width: "100%",
-                background: "var(--surface)",
+                background: "var(--surface-secondary)",
                 border: "1px solid var(--border)",
                 color: "var(--text-primary)",
-                padding: "8px 12px",
+                padding: "8px 10px",
                 borderRadius: "var(--radius-sm)",
-                fontSize: "0.85rem",
-                fontWeight: 600,
+                fontSize: "0.84rem",
                 outline: "none",
               }}
             >
-              <option value="HARD">HARD (C2 / White)</option>
-              <option value="MEDIUM">MEDIUM (C3 / Yellow)</option>
-              <option value="SOFT">SOFT (C4 / Red)</option>
+              <option value="HARD">Hard</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="SOFT">Soft</option>
             </select>
           </div>
         ) : (
           <div>
-            <label style={{ fontSize: "0.7rem", color: "var(--text-muted)", textTransform: "uppercase", display: "block", marginBottom: "4px", fontWeight: 700 }}>
+            <label style={{ fontSize: "0.72rem", color: "var(--text-muted)", display: "block", marginBottom: "4px", fontWeight: 500 }}>
               Extend Laps
             </label>
             <input
@@ -127,144 +112,104 @@ export function StrategySandbox() {
               disabled={sandboxLoading || !lapData}
               style={{
                 width: "100%",
-                background: "var(--surface)",
+                background: "var(--surface-secondary)",
                 border: "1px solid var(--border)",
                 color: "var(--text-primary)",
-                padding: "7px 12px",
+                padding: "7px 10px",
                 borderRadius: "var(--radius-sm)",
-                fontSize: "0.85rem",
-                fontWeight: 600,
+                fontSize: "0.84rem",
                 outline: "none",
               }}
             />
           </div>
         )}
 
-        {/* Action Button */}
-        <div>
-          <button
-            type="button"
-            onClick={handleSimulate}
-            disabled={sandboxLoading || !lapData || isCalculating}
-            className="btn-primary"
-            style={{ width: "100%", height: "36px", fontSize: "0.82rem" }}
-          >
-            {sandboxLoading ? "Simulating..." : "▶ RUN SCENARIO"}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleSimulate}
+          disabled={sandboxLoading || !lapData || isCalculating}
+          className="btn-primary"
+          style={{ height: "36px" }}
+        >
+          {sandboxLoading ? "Simulating..." : "Run Simulation"}
+        </button>
       </div>
 
       {errorMsg && (
-        <div style={{ color: "var(--color-danger)", fontSize: "0.78rem", marginTop: "8px" }}>
-          {errorMsg}
-        </div>
+        <div style={{ color: "var(--color-danger)", fontSize: "0.78rem" }}>{errorMsg}</div>
       )}
 
-      {/* Result Display */}
       {sandboxResult && (
         <div
           className="fade-in"
           style={{
-            marginTop: "16px",
-            background: "var(--surface-secondary)",
-            border: "1px solid var(--border)",
-            borderRadius: "var(--radius-md)",
-            padding: "16px",
+            borderTop: "1px solid var(--border-subtle)",
+            paddingTop: "16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "14px",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-muted)" }}>
-              Scenario Analysis vs AI Directive
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.74rem", fontWeight: 600, color: "var(--text-muted)" }}>
+              Scenario Comparison
             </span>
             <span
               className="font-mono"
               style={{
-                fontSize: "0.75rem",
-                fontWeight: 800,
-                color: sandboxResult.vs_ai_delta > 0 ? "var(--color-success)" : "var(--color-warning)",
-                background: "var(--surface)",
-                border: "1px solid var(--border)",
-                padding: "3px 8px",
-                borderRadius: "var(--radius-pill)",
+                fontSize: "0.74rem",
+                fontWeight: 600,
+                color: sandboxResult.vs_ai_delta > 0 ? "var(--color-success)" : "var(--text-secondary)",
               }}
             >
               {sandboxResult.verdict}
             </span>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "12px",
-            }}
-          >
-            {/* User Strategy Outcome */}
-            <div
-              style={{
-                background: "var(--surface)",
-                padding: "12px 14px",
-                borderRadius: "var(--radius-sm)",
-                border: "1px solid var(--border)",
-                borderLeft: "3px solid var(--color-info)",
-              }}
-            >
-              <div style={{ fontSize: "0.7rem", color: "var(--color-info)", fontWeight: 700, textTransform: "uppercase" }}>
-                Your Hypothetical
-              </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+            <div style={{ padding: "12px 14px", background: "var(--surface-secondary)", borderRadius: "var(--radius-md)" }}>
+              <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 600 }}>Hypothetical</div>
               <div style={{ display: "flex", alignItems: "baseline", gap: "10px", marginTop: "4px" }}>
-                <span className="font-mono" style={{ fontSize: "1.25rem", fontWeight: 900, color: "var(--text-primary)" }}>
+                <span className="font-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text-primary)" }}>
                   {formatPosition(sandboxResult.expected_position)}
                 </span>
-                <span className="font-mono" style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                  Score: {formatScore(sandboxResult.score)}
+                <span className="font-mono" style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                  Score {formatScore(sandboxResult.score)}
                 </span>
               </div>
-              <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "4px" }}>
-                P(Win) {Math.round(sandboxResult.p_win * 100)}% · P(Podium) {Math.round(sandboxResult.p_podium * 100)}%
+              <div style={{ fontSize: "0.74rem", color: "var(--text-muted)", marginTop: "4px" }}>
+                {Math.round(sandboxResult.p_win * 100)}% win · {Math.round(sandboxResult.p_podium * 100)}% podium
               </div>
             </div>
 
-            {/* AI Recommendation Outcome */}
-            <div
-              style={{
-                background: "var(--surface)",
-                padding: "12px 14px",
-                borderRadius: "var(--radius-sm)",
-                border: "1px solid var(--border)",
-                borderLeft: "3px solid var(--f1-red)",
-              }}
-            >
-              <div style={{ fontSize: "0.7rem", color: "var(--f1-red)", fontWeight: 700, textTransform: "uppercase" }}>
-                AI Recommendation
-              </div>
+            <div style={{ padding: "12px 14px", background: "var(--surface-secondary)", borderRadius: "var(--radius-md)" }}>
+              <div style={{ fontSize: "0.7rem", color: "var(--f1-red)", fontWeight: 600 }}>Active AI Plan</div>
               <div style={{ display: "flex", alignItems: "baseline", gap: "10px", marginTop: "4px" }}>
-                <span className="font-mono" style={{ fontSize: "1.25rem", fontWeight: 900, color: "var(--text-primary)" }}>
+                <span className="font-mono" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text-primary)" }}>
                   {formatPosition(sandboxResult.vs_ai_position)}
                 </span>
-                <span className="font-mono" style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                  Score: {formatScore(sandboxResult.vs_ai_score)}
+                <span className="font-mono" style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                  Score {formatScore(sandboxResult.vs_ai_score)}
                 </span>
               </div>
               <div
                 className="font-mono"
                 style={{
-                  fontSize: "0.75rem",
+                  fontSize: "0.74rem",
                   color: sandboxResult.vs_ai_delta <= 0 ? "var(--color-success)" : "var(--color-danger)",
                   marginTop: "4px",
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }}
               >
-                AI Advantage: {sandboxResult.vs_ai_delta <= 0 ? `+${Math.abs(sandboxResult.vs_ai_delta).toFixed(3)}` : `-${sandboxResult.vs_ai_delta.toFixed(3)}`}
+                AI delta: {sandboxResult.vs_ai_delta <= 0 ? `+${Math.abs(sandboxResult.vs_ai_delta).toFixed(3)}` : `-${sandboxResult.vs_ai_delta.toFixed(3)}`}
               </div>
             </div>
           </div>
 
-          {/* Apply as Live Tactical Directive */}
-          <div style={{ marginTop: "14px", display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "12px" }}>
             {armSuccess && (
-              <span style={{ fontSize: "0.78rem", color: "var(--color-success)", fontWeight: 700 }}>
-                ✓ {armSuccess}
+              <span style={{ fontSize: "0.78rem", color: "var(--color-success)", fontWeight: 500 }}>
+                {armSuccess}
               </span>
             )}
             <button
@@ -274,8 +219,8 @@ export function StrategySandbox() {
                   await armOverride(action, isPitAction ? compound : undefined);
                   setArmSuccess(
                     action === "stay_out"
-                      ? "Stay Out armed for next lap!"
-                      : `Pit call armed for ${compound} compound!`
+                      ? "Stay Out armed for next lap"
+                      : `Pit call armed (${compound})`
                   );
                   setTimeout(() => setArmSuccess(null), 4000);
                 } catch (err: any) {
@@ -283,16 +228,9 @@ export function StrategySandbox() {
                 }
               }}
               disabled={isCalculating}
-              className="btn-primary"
-              style={{
-                padding: "8px 16px",
-                fontSize: "0.78rem",
-                fontWeight: 800,
-                background: "var(--f1-red)",
-                letterSpacing: "0.04em",
-              }}
+              className="btn-secondary"
             >
-              ⚡ APPLY AS LIVE TACTICAL DIRECTIVE
+              Arm as Override
             </button>
           </div>
         </div>

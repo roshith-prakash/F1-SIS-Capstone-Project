@@ -12,67 +12,49 @@ interface StatusBadgeProps {
 
 export function StatusBadge({ type, label, size = "md" }: StatusBadgeProps) {
   let text = label;
-  let symbol = "●";
-  let color = "var(--color-info)";
-  let bg = "var(--color-info-bg)";
-  let border = "var(--color-info-border)";
+  let dotColor = "var(--text-muted)";
+  let color = "var(--text-secondary)";
 
   switch (type) {
     case "live":
-      text = text || "LIVE";
-      symbol = "●";
+      text = text || "Live";
+      dotColor = "var(--color-success)";
       color = "var(--color-success)";
-      bg = "var(--color-success-bg)";
-      border = "var(--color-success-border)";
       break;
     case "predicted":
-      text = text || "PREDICTED";
-      symbol = "◉";
-      color = "var(--color-info)";
-      bg = "var(--color-info-bg)";
-      border = "var(--color-info-border)";
+      text = text || "Predicted";
+      dotColor = "var(--color-info)";
+      color = "var(--text-secondary)";
       break;
     case "simulated":
-      text = text || "SIMULATED";
-      symbol = "◇";
-      color = "var(--color-purple)";
-      bg = "var(--color-purple-bg)";
-      border = "var(--color-purple-border)";
+      text = text || "Simulated";
+      dotColor = "var(--color-purple)";
+      color = "var(--text-secondary)";
       break;
     case "historical":
-      text = text || "HISTORICAL";
-      symbol = "○";
+      text = text || "Replay";
+      dotColor = "var(--text-muted)";
       color = "var(--text-secondary)";
-      bg = "var(--surface-secondary)";
-      border = "var(--border)";
       break;
     case "track_green":
-      text = text || "GREEN TRACK";
-      symbol = "●";
-      color = "var(--color-success)";
-      bg = "var(--color-success-bg)";
-      border = "var(--color-success-border)";
+      text = text || "Green";
+      dotColor = "var(--color-success)";
+      color = "var(--text-primary)";
       break;
     case "track_sc":
-      text = text || "SAFETY CAR";
-      symbol = "⚠";
+      text = text || "Safety Car";
+      dotColor = "var(--color-warning)";
       color = "var(--color-warning)";
-      bg = "var(--color-warning-bg)";
-      border = "var(--color-warning-border)";
       break;
     case "track_vsc":
-      text = text || "VIRTUAL SC";
-      symbol = "⚠";
-      color = "#B45309";
-      bg = "#FEF3C7";
-      border = "#FCD34D";
+      text = text || "VSC";
+      dotColor = "var(--color-warning)";
+      color = "var(--color-warning)";
       break;
     case "track_red":
-      text = text || "RED FLAG";
-      symbol = "■";
+      text = text || "Red Flag";
+      dotColor = "var(--color-danger)";
       color = "var(--color-danger)";
-      bg = "var(--color-danger-bg)";
-      border = "var(--color-danger-border)";
       break;
   }
 
@@ -80,24 +62,30 @@ export function StatusBadge({ type, label, size = "md" }: StatusBadgeProps) {
 
   return (
     <span
-      className="font-mono"
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: isSmall ? "4px" : "6px",
-        padding: isSmall ? "1px 6px" : "2px 8px",
+        gap: "6px",
+        padding: isSmall ? "2px 8px" : "3px 10px",
         borderRadius: "var(--radius-pill)",
-        background: bg,
-        color: color,
-        border: `1px solid ${border}`,
-        fontSize: isSmall ? "0.68rem" : "0.72rem",
-        fontWeight: 700,
-        letterSpacing: "0.04em",
+        background: "var(--surface-secondary)",
+        color,
+        border: "1px solid var(--border)",
+        fontSize: isSmall ? "0.7rem" : "0.74rem",
+        fontWeight: 500,
         whiteSpace: "nowrap",
         userSelect: "none",
       }}
     >
-      <span style={{ fontSize: isSmall ? "0.65rem" : "0.75rem", lineHeight: 1 }}>{symbol}</span>
+      <span
+        style={{
+          width: "6px",
+          height: "6px",
+          borderRadius: "50%",
+          background: dotColor,
+          flexShrink: 0,
+        }}
+      />
       <span>{text}</span>
     </span>
   );

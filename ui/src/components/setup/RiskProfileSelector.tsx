@@ -17,76 +17,59 @@ export function RiskProfileSelector({
       <label
         style={{
           fontSize: "0.74rem",
-          fontWeight: 700,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
-          color: "var(--text-muted)",
+          fontWeight: 600,
+          color: "var(--text-secondary)",
         }}
       >
-        Strategy Utility & Risk Profile
+        Strategy Profile
       </label>
 
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: "10px",
+          gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
+          gap: "8px",
         }}
       >
         {RISK_PROFILES.map((p) => {
           const isSelected = p.id === selectedProfile;
           return (
-            <div
+            <button
               key={p.id}
+              type="button"
               onClick={() => onSelectProfile(p.id)}
               style={{
+                textAlign: "left",
                 background: isSelected ? "var(--surface)" : "var(--surface-secondary)",
-                border: `1.5px solid ${isSelected ? p.color : "var(--border)"}`,
+                border: `1px solid ${isSelected ? "var(--text-primary)" : "var(--border)"}`,
                 borderRadius: "var(--radius-md)",
-                padding: "12px 14px",
+                padding: "10px 12px",
                 cursor: "pointer",
-                transition: "all 0.15s ease",
-                boxShadow: isSelected ? "var(--shadow-sm)" : "none",
+                transition: "border-color 0.12s ease, background 0.12s ease",
                 display: "flex",
                 flexDirection: "column",
-                gap: "6px",
+                gap: "4px",
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontWeight: 800, fontSize: "0.9rem", color: "var(--text-primary)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                <span style={{ fontWeight: 600, fontSize: "0.84rem", color: "var(--text-primary)" }}>
                   {p.title}
                 </span>
-                <span
-                  className="font-mono"
-                  style={{
-                    fontSize: "0.65rem",
-                    fontWeight: 800,
-                    letterSpacing: "0.05em",
-                    padding: "2px 6px",
-                    borderRadius: "var(--radius-pill)",
-                    background: p.bg,
-                    color: p.color,
-                    border: `1px solid ${p.border}`,
-                  }}
-                >
-                  {p.badge}
-                </span>
+                {isSelected && (
+                  <span
+                    style={{
+                      width: "6px",
+                      height: "6px",
+                      borderRadius: "50%",
+                      background: "var(--f1-red)",
+                    }}
+                  />
+                )}
               </div>
-
-              <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: 1.4 }}>
+              <span style={{ fontSize: "0.73rem", color: "var(--text-muted)", lineHeight: 1.35 }}>
                 {p.description}
-              </p>
-
-              {/* Weight breakdown mini bar */}
-              <div style={{ marginTop: "auto", paddingTop: "6px" }}>
-                <div style={{ display: "flex", height: "4px", borderRadius: "2px", overflow: "hidden", gap: "2px" }}>
-                  <div style={{ width: `${p.weights.win * 100}%`, background: "var(--f1-red)" }} title={`Win: ${p.weights.win}`} />
-                  <div style={{ width: `${p.weights.podium * 100}%`, background: "var(--color-warning)" }} title={`Podium: ${p.weights.podium}`} />
-                  <div style={{ width: `${p.weights.tyre * 100}%`, background: "var(--color-success)" }} title={`Tyre: ${p.weights.tyre}`} />
-                  <div style={{ width: `${p.weights.robustness * 100}%`, background: "var(--color-info)" }} title={`Robustness: ${p.weights.robustness}`} />
-                </div>
-              </div>
-            </div>
+              </span>
+            </button>
           );
         })}
       </div>
