@@ -8,7 +8,6 @@ import { RaceSelector } from "@/components/setup/RaceSelector";
 import { DriverSelector } from "@/components/setup/DriverSelector";
 import { RiskProfileSelector } from "@/components/setup/RiskProfileSelector";
 import { SimulationConfig } from "@/components/setup/SimulationConfig";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { RaceAvailableItem } from "@/types/race";
 
 export default function SetupPage() {
@@ -22,7 +21,7 @@ export default function SetupPage() {
   const [selectedDriver, setSelectedDriver] = useState<string>("VER");
   const [selectedProfile, setSelectedProfile] = useState<string>("balanced");
   const [rollouts, setRollouts] = useState<number>(20);
-  const [horizonLaps, setHorizonLaps] = useState<number>(8);
+  const [horizonLaps, setHorizonLaps] = useState<number>(16);
   const [isLaunching, setIsLaunching] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -32,7 +31,6 @@ export default function SetupPage() {
       .then((data) => {
         setRaces(data);
         if (data.length > 0) {
-          // Default to Monza / Italian GP or first race
           const defaultRace =
             data.find((r) => r.name.toLowerCase().includes("italian") && r.year === 2023) ||
             data.find((r) => r.year === 2023) ||
@@ -48,7 +46,7 @@ export default function SetupPage() {
         }
       })
       .catch(() => {
-        setErrorMsg("Failed to connect to Python backend. Ensure the API server is running on port 8000.");
+        setErrorMsg("Unable to reach backend on port 8000.");
       })
       .finally(() => {
         setLoadingRaces(false);
@@ -108,83 +106,65 @@ export default function SetupPage() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "40px 20px",
+        padding: "48px 20px",
       }}
     >
       <div
         className="sis-card fade-in"
         style={{
           width: "100%",
-          maxWidth: "840px",
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius-xl)",
-          padding: "32px 36px",
-          boxShadow: "var(--shadow-md)",
+          maxWidth: "620px",
+          padding: "32px",
+          gap: "24px",
         }}
       >
-        {/* Title Bar */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <div
+        {/* Minimal Brand Header */}
+        <div style={{ borderBottom: "1px solid var(--border-subtle)", paddingBottom: "18px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+            <span
               style={{
-                background: "var(--text-primary)",
-                color: "#FFFFFF",
-                fontWeight: 900,
-                fontSize: "0.95rem",
-                padding: "6px 12px",
-                borderRadius: "var(--radius-sm)",
-                letterSpacing: "0.08em",
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
+                width: "8px",
+                height: "8px",
+                borderRadius: "50%",
+                background: "var(--f1-red)",
+              }}
+            />
+            <span
+              className="font-mono"
+              style={{
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                letterSpacing: "0.06em",
+                color: "var(--text-secondary)",
               }}
             >
-              <span>F1-SIS</span>
-              <span
-                style={{
-                  width: "6px",
-                  height: "6px",
-                  borderRadius: "50%",
-                  background: "var(--f1-red)",
-                }}
-              />
-            </div>
-            <div>
-              <h1 style={{ fontSize: "1.35rem", fontWeight: 800, letterSpacing: "-0.02em", color: "var(--text-primary)" }}>
-                Pit Wall Strategy Intelligence System
-              </h1>
-              <p style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: "1px" }}>
-                Formula 1 Monte Carlo race decision-support and telemetry analytics platform
-              </p>
-            </div>
+              F1-SIS
+            </span>
           </div>
-
-          <StatusBadge type="historical" label="SETUP PHASE" size="sm" />
+          <h1 style={{ fontSize: "1.35rem", fontWeight: 700, letterSpacing: "-0.02em", color: "var(--text-primary)" }}>
+            Pit Wall Strategy Session
+          </h1>
+          <p style={{ fontSize: "0.84rem", color: "var(--text-secondary)", marginTop: "3px" }}>
+            Select a Grand Prix telemetry session and focus driver to begin lap-by-lap strategy evaluation.
+          </p>
         </div>
 
         {errorMsg && (
           <div
             style={{
               background: "var(--color-danger-bg)",
-              border: "1px solid var(--color-danger-border)",
+              border: "1px solid var(--f1-red-border)",
               borderRadius: "var(--radius-md)",
               padding: "10px 14px",
               color: "var(--color-danger)",
               fontSize: "0.82rem",
-              marginBottom: "20px",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
             }}
           >
-            <span>⚠</span>
-            <span>{errorMsg}</span>
+            {errorMsg}
           </div>
         )}
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          {/* Race Selection */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
           <RaceSelector
             races={races}
             selectedRace={selectedRaceFile}
@@ -192,20 +172,17 @@ export default function SetupPage() {
             isLoading={loadingRaces}
           />
 
-          {/* Ego Driver Selection */}
           <DriverSelector
             drivers={availableDrivers}
             selectedDriver={selectedDriver}
             onSelectDriver={setSelectedDriver}
           />
 
-          {/* Risk Profile Selection */}
           <RiskProfileSelector
             selectedProfile={selectedProfile}
             onSelectProfile={setSelectedProfile}
           />
 
-          {/* Simulation Config */}
           <SimulationConfig
             rollouts={rollouts}
             horizonLaps={horizonLaps}
@@ -213,33 +190,19 @@ export default function SetupPage() {
             onChangeHorizon={setHorizonLaps}
           />
 
-          {/* Launch Button */}
           <button
             type="button"
             onClick={handleLaunch}
             disabled={isLaunching || !selectedRaceFile}
-            className="btn-primary"
+            className="btn-next-lap"
             style={{
               width: "100%",
-              padding: "14px",
-              fontSize: "0.95rem",
-              fontWeight: 800,
-              letterSpacing: "0.06em",
-              borderRadius: "var(--radius-md)",
-              marginTop: "4px",
+              justifyContent: "center",
+              padding: "12px 16px",
+              fontSize: "0.9rem",
             }}
           >
-            {isLaunching ? (
-              <>
-                <span style={{ animation: "spin 1s linear infinite" }}>⚙</span>
-                <span>INITIALISING PIT WALL TELEMETRY...</span>
-              </>
-            ) : (
-              <>
-                <span>▶</span>
-                <span>LAUNCH STRATEGY COMMAND DECK</span>
-              </>
-            )}
+            {isLaunching ? "Initialising session..." : "Launch Pit Wall"}
           </button>
         </div>
       </div>

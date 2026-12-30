@@ -23,6 +23,10 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from compare_race_strategy import simulate_and_compare
+from strategy_engine.engine import StrategyEngine
+from strategy_engine.types import StrategyEngineConfig
+from decision_engine.baseline import BaselineDecisionPolicy
+from decision_engine.rl.dqn import RLDecisionPolicy
 
 
 def get_2025_dry_race_files(driver: str = "VER", finished_only: bool = True) -> list[Path]:
@@ -59,7 +63,7 @@ def run_batch_evaluation(
     profile: str = "balanced",
     policy: str = "rl",
     model_path: Path | str | None = None,
-    output_md: Path | str = "2025_dry_races_net_advantage.md",
+    output_md: Path | str = "outputs/reports/2025_dry_races_net_advantage.md",
     finished_only: bool = True,
 ) -> dict:
     dry_files = get_2025_dry_race_files(driver=driver, finished_only=finished_only)
@@ -74,6 +78,25 @@ def run_batch_evaluation(
 
     results = []
     start_total_time = time.time()
+
+    shared_cfg = StrategyEngineConfig(
+        default_horizon_laps=8,
+        default_n_rollouts=15,
+        default_random_seed=42,
+    )
+    shared_engine = StrategyEngine.load_with_default_models(config=shared_cfg, default_profile=profile)
+
+    ckpt_path = Path(model_path) if model_path else (ROOT / "models" / "Decision Engine" / "decision_engine_dqn.pt")
+    if policy.lower() == "rl" and ckpt_path.exists():
+        try:
+            shared_policy = RLDecisionPolicy.from_checkpoint(ckpt_path)
+            shared_policy_desc = f"RL {shared_policy.architecture.upper()} DQN ({ckpt_path.name})"
+        except Exception as e:
+            shared_policy = BaselineDecisionPolicy(risk_profile=profile)
+            shared_policy_desc = f"Baseline Heuristic ({profile.upper()}, fallback: {e})"
+    else:
+        shared_policy = BaselineDecisionPolicy(risk_profile=profile)
+        shared_policy_desc = f"Baseline Heuristic ({profile.upper()})"
 
     for idx, csv_file in enumerate(dry_files, start=1):
         clean_name = csv_file.stem.replace("_", " ")
@@ -92,6 +115,9 @@ def run_batch_evaluation(
                 policy=policy,
                 model_path=model_path,
                 verbose=False,
+                engine=shared_engine,
+                decision_policy=shared_policy,
+                policy_desc=shared_policy_desc,
             )
             elapsed = time.time() - t0
 
@@ -427,7 +453,7 @@ if __name__ == "__main__":
     parser.add_argument("--profile", default="balanced", choices=["balanced", "aggressive", "conservative"])
     parser.add_argument("--policy", default="rl", choices=["rl", "baseline"], help="Decision Engine policy (default: rl)")
     parser.add_argument("--model-path", default=None, help="Path to RL checkpoint (.pt)")
-    parser.add_argument("--output", default="2025_dry_races_net_advantage.md", help="Output markdown report path")
+    parser.add_argument("--output", default="outputs/reports/2025_dry_races_net_advantage.md", help="Output markdown report path")
     parser.add_argument("--all-races", action="store_true", default=False, help="Include all dry races including DNFs (default: False)")
     args = parser.parse_args()
 

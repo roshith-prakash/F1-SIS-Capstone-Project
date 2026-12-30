@@ -7,83 +7,41 @@ export function ConditionsPanel() {
   const { lapData } = useRaceStore();
   const cond = lapData?.conditions;
 
-  const trackTemp = cond?.track_temp ? `${Math.round(cond.track_temp)}°C` : "42°C";
-  const airTemp = cond?.air_temp ? `${Math.round(cond.air_temp)}°C` : "28°C";
+  const trackTemp = cond?.track_temp ? `${Math.round(cond.track_temp)}°C` : "--";
+  const airTemp = cond?.air_temp ? `${Math.round(cond.air_temp)}°C` : "--";
   const isRaining = cond?.rainfall ?? false;
 
   return (
-    <div className="sis-card" style={{ marginTop: "12px", padding: "14px 16px" }}>
-      <div className="sis-card-header" style={{ marginBottom: "10px" }}>
-        <div className="sis-card-title">
-          <span>🌤</span>
-          <span>Track & Environmental Telemetry</span>
-        </div>
-      </div>
+    <div className="sis-card" style={{ gap: "12px" }}>
+      <span className="sis-card-title">Track Conditions</span>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr 1fr",
-          gap: "8px",
-          textAlign: "center",
-        }}
-      >
-        {/* Track Temp */}
-        <div
-          style={{
-            background: "var(--surface-secondary)",
-            padding: "8px 6px",
-            borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border-subtle)",
-          }}
-        >
-          <div style={{ fontSize: "0.66rem", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700 }}>
-            Track Temp
-          </div>
-          <div className="font-mono" style={{ fontSize: "1.05rem", fontWeight: 800, color: "var(--text-primary)", marginTop: "1px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px" }}>
+        <div>
+          <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Track</div>
+          <div className="font-mono" style={{ fontSize: "1.05rem", fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>
             {trackTemp}
           </div>
         </div>
 
-        {/* Air Temp */}
-        <div
-          style={{
-            background: "var(--surface-secondary)",
-            padding: "8px 6px",
-            borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border-subtle)",
-          }}
-        >
-          <div style={{ fontSize: "0.66rem", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700 }}>
-            Air Temp
-          </div>
-          <div className="font-mono" style={{ fontSize: "1.05rem", fontWeight: 800, color: "var(--text-primary)", marginTop: "1px" }}>
+        <div>
+          <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Air</div>
+          <div className="font-mono" style={{ fontSize: "1.05rem", fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>
             {airTemp}
           </div>
         </div>
 
-        {/* Rain Status */}
-        <div
-          style={{
-            background: "var(--surface-secondary)",
-            padding: "8px 6px",
-            borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border-subtle)",
-          }}
-        >
-          <div style={{ fontSize: "0.66rem", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700 }}>
-            Surface
-          </div>
+        <div>
+          <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Surface</div>
           <div
             className="font-mono"
             style={{
-              fontSize: "0.92rem",
-              fontWeight: 800,
+              fontSize: "1.05rem",
+              fontWeight: 600,
               color: isRaining ? "var(--color-info)" : "var(--color-success)",
               marginTop: "2px",
             }}
           >
-            {isRaining ? "WET" : "DRY"}
+            {isRaining ? "Wet" : "Dry"}
           </div>
         </div>
       </div>

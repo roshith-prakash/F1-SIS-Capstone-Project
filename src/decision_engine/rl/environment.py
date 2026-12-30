@@ -95,7 +95,7 @@ class F1StrategyEnv(gym.Env):
         self._deg_cache: dict[tuple[str, str, int], float] = {}
         self._opp_pit_cache: dict[tuple[str, str, int, int], bool] = {}
 
-        # Initialize StrategyEngine if not provided
+        # Initialize StrategyEngine if not provided (wiring any active ML adapters)
         if engine is not None:
             self.engine = engine
         else:
@@ -104,7 +104,22 @@ class F1StrategyEnv(gym.Env):
                 default_n_rollouts=self.rollouts_per_step,
                 default_random_seed=seed,
             )
-            self.engine = StrategyEngine(config=cfg)
+            opp_interface = None
+            if self.opponent_model is not None:
+                try:
+                    from opponent_model.mc_interface import MonteCarloOpponentInterface
+                    opp_interface = MonteCarloOpponentInterface(self.opponent_model)
+                except Exception:
+                    opp_interface = None
+            self.engine = StrategyEngine(
+                config=cfg,
+                lap_time_adapter=self.lap_time_adapter,
+                tyre_deg_adapter=self.tyre_deg_adapter,
+                sc_risk_adapter=self.sc_risk_adapter,
+                opponent_interface=opp_interface,
+                overtake_adapter=self.overtake_adapter,
+                pitstop_adapter=self.pitstop_adapter,
+            )
 
         self.base_state = base_state or self._create_default_initial_state()
         self.current_state: RaceState = copy.deepcopy(self.base_state)
@@ -123,6 +138,14 @@ class F1StrategyEnv(gym.Env):
 
     def _lazy_load_adapters(self) -> None:
         """Loads repository ML submodels gracefully with fallback."""
+        project_root = Path(__file__).resolve().parent.parent.parent.parent
+        if self.lap_time_adapter is None:
+            try:
+                from lap_time.adapter import LapTimeAdapter
+                self.lap_time_adapter = LapTimeAdapter()
+            except Exception:
+                pass
+
         if self.tyre_deg_adapter is None:
             try:
                 from tyre_deg.adapter import TyreDegAdapter
@@ -140,7 +163,7 @@ class F1StrategyEnv(gym.Env):
         if self.sc_risk_adapter is None:
             try:
                 from sc_risk.adapter import SCRiskAdapter
-                sc_prior_path = Path("models") / "SC Estimation" / "sc_vsc_historical_prior.csv"
+                sc_prior_path = project_root / "models" / "SC Estimation" / "sc_vsc_historical_prior.csv"
                 if sc_prior_path.exists():
                     self.sc_risk_adapter = SCRiskAdapter(str(sc_prior_path))
             except Exception:
@@ -456,6 +479,7 @@ class F1StrategyEnv(gym.Env):
             if ego_pitted and target_compound:
                 ego.compound = target_compound
                 ego.tyre_life = 0.0
+                ego.stint = float(ego.stint or 1) + 1.0
                 ego.pit_count = int(ego.pit_count or 0) + 1
                 pit_loss = self._calc_pit_loss(ego, is_sc)
             else:
@@ -510,11 +534,16 @@ class F1StrategyEnv(gym.Env):
                             "tyre_age": life,
                             "tyre_age_squared": life ** 2,
                             "laps_since_last_pit": life,
-                            "gap_ahead_seconds": float(p.interval_to_position_ahead_seconds or 5.0),
-                            "gap_behind_seconds": float(p.gap_behind_seconds or 5.0),
+                            "pit_count": int(p.pit_count or 0),
+                            "gap_ahead": float(p.interval_to_position_ahead_seconds or 5.0),
+                            "gap_behind": float(p.gap_behind_seconds or 5.0),
+                            "last_lap_time": float(p.last_lap_time_seconds or 85.0),
+                            "rolling_3_lap_avg": float(p.rolling_3_lap_avg or p.last_lap_time_seconds or 85.0),
                             "predicted_lap_time": float(p.last_lap_time_seconds or 85.0),
-                            "predicted_deg": self._calc_deg_penalty(p),
-                            "sc_probability": 0.03,
+                            "predicted_degradation": self._calc_deg_penalty(p),
+                            "p_sc_h1": 0.03,
+                            "p_vsc_h1": 0.015,
+                            "p_sc_h3": 0.08,
                             "pit_loss_seconds": 22.0,
                         })
                         p_pit = float(pred.get("p_pit", 0.05)) if isinstance(pred, dict) else 0.05
@@ -526,6 +555,7 @@ class F1StrategyEnv(gym.Env):
             if opp_pits:
                 p.compound = "HARD" if comp == "MEDIUM" else "MEDIUM"
                 p.tyre_life = 0.0
+                p.stint = float(p.stint or 1) + 1.0
                 p.pit_count = int(p.pit_count or 0) + 1
                 opp_pit_loss = self._calc_pit_loss(p, is_sc)
             else:
@@ -619,7 +649,14 @@ class F1StrategyEnv(gym.Env):
             if self.use_ml_physics and self.sc_risk_adapter is not None:
                 try:
                     H_t = self.sc_risk_adapter.build_H_t(self.current_state)
-                    sc_prob = float(H_t.get("p_sc", 0.03)) if isinstance(H_t, dict) else 0.03
+                    logit = float(H_t.get("logit_p_sc_hist", -3.5))
+                    base_p = 1.0 / (1.0 + np.exp(-max(-6.0, min(6.0, logit))))
+                    if hasattr(self.sc_risk_adapter, "compute_modulated_hazard_prob"):
+                        sc_prob = float(self.sc_risk_adapter.compute_modulated_hazard_prob(
+                            base_hazard=base_p, lap_number=cur_lap, total_laps=total_laps
+                        ))
+                    else:
+                        sc_prob = float(np.clip(base_p, 0.005, 0.25))
                 except Exception:
                     sc_prob = 0.03
             if self.py_rng.random() < sc_prob:

@@ -1,0 +1,14 @@
+# ── Lean runtime dependencies for the FastAPI server (Render 512 MB tier) ───
+numpy==1.26.4
+pandas==2.3.3
+scikit-learn==1.4.2
+xgboost==1.7.4
+joblib==1.5.3
+scipy>=1.11
+
+# CPU-only PyTorch is installed explicitly in Dockerfile before this file
+torch>=2.0.0
+
+# API Server
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0

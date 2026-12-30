@@ -8,6 +8,7 @@ from typing import Any, Optional
 import joblib
 import numpy as np
 import pandas as pd
+import xgboost as xgb
 
 try:
     from race_state.models import ParticipantState, RaceState, normalize_driver
@@ -196,6 +197,10 @@ class LapTimeAdapter:
         self.auto_calibrate: bool = True
         self.calibrated_bases: dict[str, float] = {}
         self.implied_history: dict[str, list[float]] = {}
+        self._calibrated_laps: dict[str, set[int]] = {}
+        self._booster_owner: Any = None
+        self._booster: Any = None
+        self._iteration_range: tuple[int, int] | None = None
         if pace_tracker is not None:
             self.pace_tracker = pace_tracker
         else:
@@ -204,6 +209,40 @@ class LapTimeAdapter:
             # initialized at 0.0s so initial predictions match the base model.
             self.pace_tracker = DynamicTeamPaceTracker(priors={t: 0.0 for t in self.teams_set})
         self.use_pace_tracker: bool = use_pace_tracker
+
+    def _predict_batch(self, rows: list[dict[str, Any]]) -> np.ndarray:
+        """Predict lap-time deltas for a list of feature dicts using fast XGBoost inplace inference when available."""
+        model = self.model
+        if model is not self._booster_owner:
+            self._booster_owner = model
+            self._booster = None
+            self._iteration_range = None
+            if isinstance(model, xgb.XGBModel):
+                try:
+                    booster = model.get_booster()
+                    booster.set_param({"nthread": 1})
+                    best_it = getattr(model, "best_iteration", None)
+                    self._booster = booster
+                    self._iteration_range = (0, int(best_it) + 1) if best_it is not None else None
+                except Exception:
+                    self._booster = None
+
+        if self._booster is not None:
+            arr = np.asarray([[r[c] for c in self.feature_cols] for r in rows], dtype=np.float32)
+            if self._iteration_range is not None:
+                return np.asarray(self._booster.inplace_predict(arr, iteration_range=self._iteration_range))
+            return np.asarray(self._booster.inplace_predict(arr))
+
+        df_batch = pd.DataFrame(rows)[self.feature_cols]
+        return np.asarray(model.predict(df_batch))
+
+    def reset(self) -> None:
+        """Reset per-race calibration and residual pace tracker state."""
+        self.calibrated_bases.clear()
+        self.implied_history.clear()
+        self._calibrated_laps.clear()
+        if self.pace_tracker is not None and hasattr(self.pace_tracker, "reset"):
+            self.pace_tracker.reset()
 
     def resolve_circuit(self, state: RaceState) -> str:
         """Resolve the canonical circuit name from RaceState attributes."""
@@ -264,40 +303,55 @@ class LapTimeAdapter:
 
         static_base = float(self.meta["circuit_dry_bases"].get(circuit, 85.0))
         history = self.implied_history.setdefault(circuit, [])
+        seen_laps = self._calibrated_laps.setdefault(circuit, set())
+        current_lap = int(state.current_lap or 0)
 
-        for driver_code, participant in state.participants.items():
-            if not participant.is_active or participant.position is None or participant.position > 10:
-                continue
-            lt = participant.last_lap_time_seconds
-            if lt is None or participant.is_pit_in_lap or participant.is_pit_out_lap:
-                continue
-            # Validate lap time is a realistic racing lap (within 15% of expected baseline)
-            if not (static_base * 0.85 <= lt <= static_base * 1.25):
-                continue
+        if current_lap not in seen_laps:
+            calib_rows: list[dict[str, Any]] = []
+            calib_lts: list[float] = []
+            for driver_code, participant in state.participants.items():
+                if not participant.is_active or participant.position is None or participant.position > 10:
+                    continue
+                lt = participant.last_lap_time_seconds
+                if lt is None or participant.is_pit_in_lap or participant.is_pit_out_lap:
+                    continue
+                # Validate lap time is a realistic racing lap (within 15% of expected baseline)
+                if not (static_base * 0.85 <= lt <= static_base * 1.25):
+                    continue
 
-            feats = self.build_features(state, participant, use_calibrated=False)
-            if feats is None:
-                continue
-            df_row = pd.DataFrame([feats])[self.feature_cols]
-            delta = float(self.model.predict(df_row)[0])
-            implied_base = lt - delta
-            history.append(implied_base)
+                feats = self.build_features(state, participant, use_calibrated=False)
+                if feats is None:
+                    continue
+                calib_rows.append(feats)
+                calib_lts.append(float(lt))
 
-        if len(history) >= 5:
-            # 15th percentile of implied base across clean top-half laps locks onto true dry base
-            est_base = float(np.percentile(history, 15))
-            self.calibrated_bases[circuit] = est_base
-            if self.use_pace_tracker and self.pace_tracker is not None:
-                preds: dict[str, float] = {}
-                for d_code, p in state.participants.items():
-                    if not p.is_active:
-                        continue
-                    f = self.build_features(state, p, use_calibrated=True)
-                    if f is not None:
-                        d_row = pd.DataFrame([f])[self.feature_cols]
-                        preds[d_code] = float(est_base + self.model.predict(d_row)[0])
-                self.pace_tracker.update_from_race_state(state, predicted_lap_times=preds, circuit_base=est_base)
-            return est_base
+            if calib_rows:
+                deltas = self._predict_batch(calib_rows)
+                for lt, delta in zip(calib_lts, deltas):
+                    history.append(lt - float(delta))
+            seen_laps.add(current_lap)
+
+            if len(history) >= 5:
+                # 15th percentile of implied base across clean top-half laps locks onto true dry base
+                est_base = float(np.percentile(history, 15))
+                self.calibrated_bases[circuit] = est_base
+                if self.use_pace_tracker and self.pace_tracker is not None:
+                    pred_rows: list[dict[str, Any]] = []
+                    pred_drivers: list[str] = []
+                    for d_code, p in state.participants.items():
+                        if not p.is_active:
+                            continue
+                        f = self.build_features(state, p, use_calibrated=True)
+                        if f is not None:
+                            pred_rows.append(f)
+                            pred_drivers.append(d_code)
+                    preds: dict[str, float] = {}
+                    if pred_rows:
+                        pred_deltas = self._predict_batch(pred_rows)
+                        for d_code, p_delta in zip(pred_drivers, pred_deltas):
+                            preds[d_code] = float(est_base + float(p_delta))
+                    self.pace_tracker.update_from_race_state(state, predicted_lap_times=preds, circuit_base=est_base)
+                return est_base
 
         return self.calibrated_bases.get(circuit)
 
@@ -390,9 +444,8 @@ class LapTimeAdapter:
         if features is None:
             return None
 
-        df_row = pd.DataFrame([features])[self.feature_cols]
         event_dry_base = features["Event_Dry_Base"]
-        predicted_delta = float(self.model.predict(df_row)[0])
+        predicted_delta = float(self._predict_batch([features])[0])
         team_offset = (
             self.pace_tracker.get_team_offset(participant.team)
             if self.use_pace_tracker and self.pace_tracker is not None
@@ -427,8 +480,7 @@ class LapTimeAdapter:
         if not rows:
             return {}
 
-        df_batch = pd.DataFrame(rows)[self.feature_cols]
-        deltas = self.model.predict(df_batch)
+        deltas = self._predict_batch(rows)
 
         predictions: dict[str, float] = {}
         for driver_code, base, delta, p_team in zip(driver_codes, bases, deltas, teams):

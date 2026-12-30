@@ -3,7 +3,7 @@
 import React from "react";
 
 interface ConfidenceIndicatorProps {
-  confidence: number; // 0.0 to 1.0 or 0 to 100
+  confidence: number;
   showBar?: boolean;
   size?: "sm" | "md";
 }
@@ -16,56 +16,41 @@ export function ConfidenceIndicator({
   const norm = confidence > 1 ? confidence : confidence * 100;
   const rounded = Math.round(norm);
 
-  let levelText = "HIGH";
   let color = "var(--color-success)";
-  let bg = "var(--color-success-bg)";
-  let border = "var(--color-success-border)";
-
-  if (rounded < 60) {
-    levelText = "LOW";
-    color = "var(--color-danger)";
-    bg = "var(--color-danger-bg)";
-    border = "var(--color-danger-border)";
-  } else if (rounded < 78) {
-    levelText = "MODERATE";
-    color = "var(--color-warning)";
-    bg = "var(--color-warning-bg)";
-    border = "var(--color-warning-border)";
-  }
+  if (rounded < 60) color = "var(--color-danger)";
+  else if (rounded < 78) color = "var(--color-warning)";
 
   const isSmall = size === "sm";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px" }}>
         <span
           style={{
-            fontSize: isSmall ? "0.68rem" : "0.72rem",
-            fontWeight: 700,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
+            fontSize: isSmall ? "0.7rem" : "0.74rem",
+            fontWeight: 500,
             color: "var(--text-muted)",
           }}
         >
-          Model Confidence
+          Confidence
         </span>
         <span
           className="font-mono"
           style={{
-            fontSize: isSmall ? "0.75rem" : "0.82rem",
-            fontWeight: 800,
-            color: color,
+            fontSize: isSmall ? "0.82rem" : "0.9rem",
+            fontWeight: 600,
+            color: "var(--text-primary)",
           }}
         >
-          {rounded}% <span style={{ fontSize: "0.68rem", fontWeight: 700 }}>({levelText})</span>
+          {rounded}%
         </span>
       </div>
 
       {showBar && (
         <div
           style={{
-            height: "4px",
-            background: "var(--border)",
+            height: "3px",
+            background: "var(--surface-tertiary)",
             borderRadius: "var(--radius-pill)",
             overflow: "hidden",
           }}

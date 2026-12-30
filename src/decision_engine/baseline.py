@@ -38,6 +38,26 @@ class BaselineDecisionPolicy:
                 "tyre_risk": -25.0,
                 "traffic_risk": -15.0,
             }
+        elif profile == "defensive":
+            return {
+                "p_win": 15.0,
+                "p_podium": 20.0,
+                "p_top5": 25.0,
+                "position_norm": 35.0,
+                "robustness": 25.0,
+                "tyre_risk": -20.0,
+                "traffic_risk": -20.0,
+            }
+        elif profile == "opportunistic":
+            return {
+                "p_win": 35.0,
+                "p_podium": 25.0,
+                "p_top5": 10.0,
+                "position_norm": 15.0,
+                "robustness": 20.0,
+                "tyre_risk": -10.0,
+                "traffic_risk": -5.0,
+            }
         else:  # "balanced" or unknown
             return {
                 "p_win": 25.0,

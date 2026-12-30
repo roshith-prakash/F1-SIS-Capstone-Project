@@ -8,7 +8,6 @@ from .types import ImmediateAction, DecisionExplanation
 from .mapper import ActionMapper
 from .state_encoder import StateEncoder, COMPOUND_LIFESPANS, SUPPORTED_COMPOUNDS
 from .baseline import BaselineDecisionPolicy
-from .evaluator import PolicyEvaluator, PolicyEvaluationResult
 from .rl.reward import StrategyRewardCalculator, F1_POINTS_MAP
 from .rl.dqn import (
     CandidateConditionedQNetwork,
@@ -20,10 +19,24 @@ from .rl.replay_buffer import (
     PrioritizedVariableCandidateReplayBuffer,
     SumTree,
 )
-from .rl.environment import F1StrategyEnv
-from .rl.trainer import DQNTrainer
 from .rl.opponent_policy import ReactiveOpponentPolicy, create_random_opponent_policies
 from .rl.curriculum import CurriculumScheduler
+
+_LAZY_IMPORTS = {
+    "PolicyEvaluator": (".evaluator", "PolicyEvaluator"),
+    "PolicyEvaluationResult": (".evaluator", "PolicyEvaluationResult"),
+    "F1StrategyEnv": (".rl.environment", "F1StrategyEnv"),
+    "DQNTrainer": (".rl.trainer", "DQNTrainer"),
+}
+
+
+def __getattr__(name: str):
+    if name in _LAZY_IMPORTS:
+        import importlib
+        mod_path, attr = _LAZY_IMPORTS[name]
+        mod = importlib.import_module(mod_path, __name__)
+        return getattr(mod, attr)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "ImmediateAction",

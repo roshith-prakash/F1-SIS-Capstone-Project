@@ -44,6 +44,7 @@ export interface StrategyItem {
   sc_position_advantage: number;
   compounds: string[];
   pit_laps: number[];
+  position_std?: number | null;
   is_user_adopted?: boolean;
 }
 
@@ -51,6 +52,7 @@ export interface RecommendationPayload {
   action: string;
   target_compound: string | null;
   expected_position: number;
+  position_std?: number | null;
   confidence: number;
   score: number;
   runner_up_name: string;

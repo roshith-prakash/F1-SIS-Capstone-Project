@@ -16,7 +16,6 @@ export function RaceSelector({
   onSelectRace,
   isLoading = false,
 }: RaceSelectorProps) {
-  // Group races by year
   const years = Array.from(new Set(races.map((r) => r.year))).sort((a, b) => b - a);
 
   return (
@@ -24,13 +23,11 @@ export function RaceSelector({
       <label
         style={{
           fontSize: "0.74rem",
-          fontWeight: 700,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
-          color: "var(--text-muted)",
+          fontWeight: 600,
+          color: "var(--text-secondary)",
         }}
       >
-        Select Grand Prix Session Telemetry
+        Grand Prix Session
       </label>
 
       <div style={{ position: "relative" }}>
@@ -44,18 +41,17 @@ export function RaceSelector({
             border: "1px solid var(--border)",
             borderRadius: "var(--radius-md)",
             color: "var(--text-primary)",
-            padding: "10px 14px",
-            fontSize: "0.92rem",
-            fontWeight: 600,
+            padding: "9px 32px 9px 12px",
+            fontSize: "0.88rem",
+            fontWeight: 500,
             outline: "none",
             cursor: "pointer",
             appearance: "none",
             WebkitAppearance: "none",
-            boxShadow: "var(--shadow-xs)",
           }}
         >
-          {isLoading && <option>Loading available race sessions...</option>}
-          {!isLoading && races.length === 0 && <option>No races found</option>}
+          {isLoading && <option>Loading sessions...</option>}
+          {!isLoading && races.length === 0 && <option>No races available</option>}
 
           {years.map((year) => (
             <optgroup key={year} label={`${year} Season`}>
@@ -69,19 +65,19 @@ export function RaceSelector({
             </optgroup>
           ))}
         </select>
-        <div
+        <span
           style={{
             position: "absolute",
-            right: "14px",
+            right: "12px",
             top: "50%",
             transform: "translateY(-50%)",
             pointerEvents: "none",
             color: "var(--text-muted)",
-            fontSize: "0.75rem",
+            fontSize: "0.7rem",
           }}
         >
-          ▼
-        </div>
+          ▾
+        </span>
       </div>
     </div>
   );

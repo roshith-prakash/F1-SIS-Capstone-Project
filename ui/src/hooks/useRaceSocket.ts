@@ -24,6 +24,7 @@ export function useRaceSocket() {
     isRaceComplete,
     currentLap,
     totalLaps,
+    lapData,
   } = useRaceStore();
 
   const connect = useCallback(() => {
@@ -152,7 +153,8 @@ export function useRaceSocket() {
     } else {
       // Fallback to HTTP REST endpoint
       try {
-        startLapCalculation(currentLap || 1, totalLaps);
+        const nextLap = lapData ? currentLap + 1 : currentLap || 1;
+        startLapCalculation(nextLap, totalLaps);
         const data = await advanceRaceLap();
         if (data && data.lap) {
           applyLapComplete(data);
@@ -166,6 +168,7 @@ export function useRaceSocket() {
     isRaceComplete,
     currentLap,
     totalLaps,
+    lapData,
     startLapCalculation,
     applyLapComplete,
     setError,

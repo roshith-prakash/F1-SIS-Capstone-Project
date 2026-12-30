@@ -22,9 +22,10 @@ class MonteCarloOpponentInterface:
     def __init__(self, opponent_model: OpponentModel):
         self.opponent_model = opponent_model
 
-    def sample_action(self, p_pit: float) -> str:
+    def sample_action(self, p_pit: float, rng: random.Random | None = None) -> str:
         """Sample discrete action PIT or STAY based on P(PIT)."""
-        return "PIT" if random.random() < p_pit else "STAY"
+        r = rng.random() if rng is not None else random.random()
+        return "PIT" if r < p_pit else "STAY"
 
     def sample_actions_batch(self, p_pits: list[float] | np.ndarray) -> list[str]:
         """Sample actions for an entire field of opponents."""

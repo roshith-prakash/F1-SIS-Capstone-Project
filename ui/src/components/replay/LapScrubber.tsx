@@ -13,32 +13,26 @@ export function LapScrubber({ selectedLap, onSelectLap }: LapScrubberProps) {
   const maxLap = lapHistory.length > 0 ? Math.max(...lapHistory.map((h) => h.lap)) : 1;
 
   return (
-    <div className="sis-card" style={{ marginBottom: "16px", padding: "16px 20px" }}>
-      <div className="sis-card-header" style={{ marginBottom: "8px" }}>
-        <div className="sis-card-title">
-          <span>⏪</span>
-          <span>Race Lap Scrubber & Timeline Navigation</span>
-        </div>
-        <div className="font-mono" style={{ fontSize: "1.1rem", fontWeight: 800, color: "var(--f1-red)" }}>
+    <div className="sis-card" style={{ marginBottom: "20px", gap: "10px" }}>
+      <div className="sis-card-header" style={{ marginBottom: 0 }}>
+        <span className="sis-card-title">Lap Scrubber</span>
+        <span className="font-mono" style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text-primary)" }}>
           Lap {selectedLap} / {totalLaps || maxLap}
-        </div>
+        </span>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-        <input
-          type="range"
-          min={1}
-          max={maxLap}
-          value={selectedLap}
-          onChange={(e) => onSelectLap(parseInt(e.target.value, 10))}
-          style={{ flex: 1, accentColor: "var(--f1-red)", cursor: "pointer", height: "6px" }}
-        />
-      </div>
+      <input
+        type="range"
+        min={1}
+        max={maxLap}
+        value={selectedLap}
+        onChange={(e) => onSelectLap(parseInt(e.target.value, 10))}
+        style={{ width: "100%", accentColor: "var(--f1-red)", cursor: "pointer" }}
+      />
 
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "6px" }}>
-        <span>Lap 1 (Race Start)</span>
-        <span>Seek to any lap to inspect telemetry snapshot and AI decision state</span>
-        <span>Lap {maxLap} (Latest Evaluated)</span>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", color: "var(--text-muted)" }}>
+        <span>Lap 1</span>
+        <span>Lap {maxLap}</span>
       </div>
     </div>
   );

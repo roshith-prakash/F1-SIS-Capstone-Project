@@ -40,8 +40,8 @@ class RaceSession:
     race_file: str = ""
     driver: str = "VER"
     profile: str = "balanced"
-    rollouts: int = 15          # keep low for demo speed; configurable at setup
-    horizon_laps: int = 8
+    rollouts: int = 20          # keep low for demo speed; configurable at setup
+    horizon_laps: int = 16
 
     # Runtime state
     current_lap: int = 0
@@ -63,8 +63,18 @@ class RaceSession:
     adopted_strategy_id: Optional[str] = None
     ego_driver_overrides: Optional[dict[str, Any]] = None
 
+    # Temporal Plan Commitment & Regime Tracking (prevents lap-by-lap flip-flopping)
+    committed_strategy_id: Optional[str] = None
+    committed_strategy_family: Optional[tuple[int, tuple[str, ...]]] = None
+    committed_streak: int = 0
+    last_regime_signature: Optional[tuple[Any, ...]] = None
+    last_ego_position: Optional[int] = None
+
     # WebSockets — active connections
     websockets: set[Any] = field(default_factory=set)
+
+    # Concurrency guard for lap evaluation
+    eval_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     # Progress callback (set per lap_advance call)
     _progress_cb: Optional[Callable] = None

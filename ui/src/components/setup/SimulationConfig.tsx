@@ -18,22 +18,18 @@ export function SimulationConfig({
   return (
     <div
       style={{
-        background: "var(--surface)",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--radius-md)",
-        padding: "16px",
+        borderTop: "1px solid var(--border-subtle)",
+        paddingTop: "18px",
         display: "grid",
         gridTemplateColumns: "1fr 1fr",
         gap: "20px",
       }}
     >
       <div>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-          <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>
-            Monte Carlo Rollouts
-          </label>
-          <span className="font-mono" style={{ fontWeight: 800, color: "var(--text-primary)" }}>
-            {rollouts} runs
+        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px", fontSize: "0.76rem" }}>
+          <span style={{ fontWeight: 600, color: "var(--text-secondary)" }}>Monte Carlo Rollouts</span>
+          <span className="font-mono" style={{ fontWeight: 600, color: "var(--text-primary)" }}>
+            {rollouts}
           </span>
         </div>
         <input
@@ -43,34 +39,26 @@ export function SimulationConfig({
           step={5}
           value={rollouts}
           onChange={(e) => onChangeRollouts(parseInt(e.target.value, 10))}
-          style={{ width: "100%", accentColor: "var(--f1-red)", cursor: "pointer" }}
+          style={{ width: "100%", accentColor: "var(--text-primary)", cursor: "pointer" }}
         />
-        <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "4px" }}>
-          Higher values generate tighter variance bands at nominal computation time.
-        </div>
       </div>
 
       <div>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-          <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>
-            Lookahead Horizon
-          </label>
-          <span className="font-mono" style={{ fontWeight: 800, color: "var(--color-info)" }}>
-            {horizonLaps} Laps
+        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px", fontSize: "0.76rem" }}>
+          <span style={{ fontWeight: 600, color: "var(--text-secondary)" }}>Lookahead Horizon</span>
+          <span className="font-mono" style={{ fontWeight: 600, color: "var(--text-primary)" }}>
+            {horizonLaps} laps
           </span>
         </div>
         <input
           type="range"
-          min={3}
-          max={20}
+          min={5}
+          max={40}
           step={1}
           value={horizonLaps}
           onChange={(e) => onChangeHorizon(parseInt(e.target.value, 10))}
-          style={{ width: "100%", accentColor: "var(--color-info)", cursor: "pointer" }}
+          style={{ width: "100%", accentColor: "var(--text-primary)", cursor: "pointer" }}
         />
-        <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "4px" }}>
-          Forward lap projection depth for degradation cliffs and safety car windows.
-        </div>
       </div>
     </div>
   );

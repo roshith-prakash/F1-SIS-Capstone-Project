@@ -205,11 +205,66 @@ def build_race_state_from_snapshot(s: dict[str, Any]) -> RaceState:
     )
 
 
+def build_lap_history_index(df_laps: pd.DataFrame) -> dict[int, list[dict[str, Any]]]:
+    """Precompute per-lap historical summaries once so per-lap state construction is O(1)."""
+    if df_laps.empty:
+        return {}
+    per_lap_entries: dict[int, dict[str, Any]] = {}
+    has_s1 = "Sector1TimeSeconds" in df_laps
+    has_s2 = "Sector2TimeSeconds" in df_laps
+    has_s3 = "Sector3TimeSeconds" in df_laps
+    for past_l, group in df_laps.groupby("LapNumber", sort=True):
+        gr0 = group.iloc[0]
+        s1 = group["Sector1TimeSeconds"].dropna().median() if has_s1 else None
+        s2 = group["Sector2TimeSeconds"].dropna().median() if has_s2 else None
+        s3 = group["Sector3TimeSeconds"].dropna().median() if has_s3 else None
+        per_lap_entries[int(past_l)] = {
+            "lap_number": int(past_l),
+            "n_active_cars": len(group),
+            "sector_medians": {
+                "s1": float(s1) if pd.notna(s1) else None,
+                "s2": float(s2) if pd.notna(s2) else None,
+                "s3": float(s3) if pd.notna(s3) else None,
+            },
+            "current_conditions": {
+                "has_safety_car": bool(gr0.get("HasSafetyCar", False)),
+                "has_vsc": bool(gr0.get("HasVSC", False)),
+                "has_yellow": bool(gr0.get("HasYellow", False)),
+                "has_red_flag": bool(gr0.get("HasRedFlag", False)),
+            },
+        }
+    sorted_laps = sorted(per_lap_entries.keys())
+    history_by_lap: dict[int, list[dict[str, Any]]] = {}
+    acc: list[dict[str, Any]] = []
+    idx = 0
+    max_lap = max(sorted_laps)
+    for lap_num in range(1, max_lap + 2):
+        while idx < len(sorted_laps) and sorted_laps[idx] < lap_num:
+            acc.append(per_lap_entries[sorted_laps[idx]])
+            idx += 1
+        history_by_lap[lap_num] = list(acc)
+    return history_by_lap
+
+
 def build_race_state_from_csv(
-    df_laps: pd.DataFrame, lap_num: int, total_laps: int, gp_name: str
+    df_laps: pd.DataFrame,
+    lap_num: int,
+    total_laps: int,
+    gp_name: str,
+    year: int = 2025,
+    history_override: list[dict[str, Any]] | None = None,
+    lap_rows_override: pd.DataFrame | None = None,
 ) -> RaceState:
-    """Constructs a typed RaceState directly from race CSV rows on lap_num."""
-    lap_rows = df_laps[df_laps["LapNumber"] == lap_num]
+    """Constructs a typed causal RaceState directly from race CSV rows up to lap_num."""
+    lap_rows = lap_rows_override if lap_rows_override is not None else df_laps[df_laps["LapNumber"] == lap_num]
+    row0 = lap_rows.iloc[0] if not lap_rows.empty else (df_laps.iloc[0] if not df_laps.empty else {})
+
+    raw_loc = row0.get("Location") if hasattr(row0, "get") else None
+    raw_country = row0.get("Country") if hasattr(row0, "get") else None
+    location = str(raw_loc) if pd.notna(raw_loc) else gp_name
+    country = str(raw_country) if pd.notna(raw_country) else location
+    race_year = int(row0.get("Year")) if hasattr(row0, "get") and pd.notna(row0.get("Year")) else year
+
     parts = {}
     for _, row in lap_rows.iterrows():
         d = str(row["Driver"])
@@ -224,25 +279,61 @@ def build_race_state_from_csv(
             last_lap_time_seconds=float(row.get("CleanLapTime", 85.0)) if pd.notna(row.get("CleanLapTime")) else 85.0,
             gap_to_leader_seconds=float(row.get("GapToLeaderSeconds", 0.0)) if pd.notna(row.get("GapToLeaderSeconds")) else 0.0,
             interval_to_position_ahead_seconds=float(row.get("IntervalToPositionAheadSeconds", 0.0)) if pd.notna(row.get("IntervalToPositionAheadSeconds")) else 0.0,
+            last_lap_number=lap_num,
             is_active=True,
         )
 
-    row0 = lap_rows.iloc[0] if not lap_rows.empty else {}
+    ordered = sorted(parts.values(), key=lambda p: p.position if p.position is not None else 999)
+    for idx, part in enumerate(ordered[:-1]):
+        part.gap_behind_seconds = ordered[idx + 1].interval_to_position_ahead_seconds
+
     cond = CurrentConditions(
-        air_temp=float(row0.get("AirTemp", 28.0)) if pd.notna(row0.get("AirTemp")) else 28.0,
-        track_temp=float(row0.get("TrackTemp", 42.0)) if pd.notna(row0.get("TrackTemp")) else 42.0,
-        has_safety_car=bool(row0.get("HasSafetyCar", False)),
-        has_vsc=bool(row0.get("HasVSC", False)),
-        rainfall=False,
+        air_temp=float(row0.get("AirTemp", 28.0)) if hasattr(row0, "get") and pd.notna(row0.get("AirTemp")) else 28.0,
+        track_temp=float(row0.get("TrackTemp", 42.0)) if hasattr(row0, "get") and pd.notna(row0.get("TrackTemp")) else 42.0,
+        has_safety_car=bool(row0.get("HasSafetyCar", False)) if hasattr(row0, "get") else False,
+        has_vsc=bool(row0.get("HasVSC", False)) if hasattr(row0, "get") else False,
+        rainfall=bool(row0.get("Rainfall", False)) if hasattr(row0, "get") else False,
     )
 
+    if history_override is not None:
+        history = history_override
+    else:
+        history = []
+        if lap_num > 1:
+            prev_df = df_laps[df_laps["LapNumber"] < lap_num]
+            if not prev_df.empty:
+                for past_l, group in prev_df.groupby("LapNumber"):
+                    gr0 = group.iloc[0]
+                    s1 = group["Sector1TimeSeconds"].dropna().median() if "Sector1TimeSeconds" in group else None
+                    s2 = group["Sector2TimeSeconds"].dropna().median() if "Sector2TimeSeconds" in group else None
+                    s3 = group["Sector3TimeSeconds"].dropna().median() if "Sector3TimeSeconds" in group else None
+                    history.append({
+                        "lap_number": int(past_l),
+                        "n_active_cars": len(group),
+                        "sector_medians": {
+                            "s1": float(s1) if pd.notna(s1) else None,
+                            "s2": float(s2) if pd.notna(s2) else None,
+                            "s3": float(s3) if pd.notna(s3) else None,
+                        },
+                        "current_conditions": {
+                            "has_safety_car": bool(gr0.get("HasSafetyCar", False)),
+                            "has_vsc": bool(gr0.get("HasVSC", False)),
+                            "has_yellow": bool(gr0.get("HasYellow", False)),
+                            "has_red_flag": bool(gr0.get("HasRedFlag", False)),
+                        },
+                    })
+
     return RaceState(
-        race_id=f"2024_{gp_name.replace(' ', '_')}",
+        race_id=f"{race_year}_{gp_name.replace(' ', '_')}",
+        year=race_year,
         current_lap=lap_num,
         total_laps_expected=total_laps,
         grand_prix=gp_name,
+        location=location,
+        country=country,
         current_conditions=cond,
         participants=parts,
+        lap_history=history,
     )
 
 
@@ -258,29 +349,38 @@ def simulate_and_compare(
     policy: str = "rl",
     model_path: str | Path | None = None,
     verbose: bool = True,
+    engine: StrategyEngine | None = None,
+    decision_policy: Any | None = None,
+    policy_desc: str | None = None,
 ) -> dict[str, Any]:
     driver = normalize_driver(driver) or "VER"
     snapshots, df_laps, gp_name = load_race_snapshots_or_csv(race, year=year, csv_path=csv_path)
 
-    # Configure Strategy Engine and Decision Policy
-    cfg = StrategyEngineConfig(
-        default_horizon_laps=horizon_laps,
-        default_n_rollouts=n_rollouts,
-        default_random_seed=42,
-    )
-    engine = StrategyEngine(config=cfg)
-
-    ckpt_path = Path(model_path) if model_path else (ROOT / "models" / "Decision Engine" / "decision_engine_dqn.pt")
-    if policy.lower() == "rl" and ckpt_path.exists():
-        try:
-            decision_policy = RLDecisionPolicy.from_checkpoint(ckpt_path)
-            policy_desc = f"RL {decision_policy.architecture.upper()} DQN ({ckpt_path.name})"
-        except Exception as e:
-            decision_policy = BaselineDecisionPolicy(risk_profile=profile)
-            policy_desc = f"Baseline Heuristic ({profile.upper()}, fallback: {e})"
+    # Configure Strategy Engine and Decision Policy with full ML submodel ensemble
+    if engine is None:
+        cfg = StrategyEngineConfig(
+            default_horizon_laps=horizon_laps,
+            default_n_rollouts=n_rollouts,
+            default_random_seed=42,
+        )
+        engine = StrategyEngine.load_with_default_models(config=cfg, default_profile=profile)
     else:
-        decision_policy = BaselineDecisionPolicy(risk_profile=profile)
-        policy_desc = f"Baseline Heuristic ({profile.upper()})"
+        engine.reset_race_state()
+
+    if decision_policy is None:
+        ckpt_path = Path(model_path) if model_path else (ROOT / "models" / "Decision Engine" / "decision_engine_dqn.pt")
+        if policy.lower() == "rl" and ckpt_path.exists():
+            try:
+                decision_policy = RLDecisionPolicy.from_checkpoint(ckpt_path)
+                policy_desc = f"RL {decision_policy.architecture.upper()} DQN ({ckpt_path.name})"
+            except Exception as e:
+                decision_policy = BaselineDecisionPolicy(risk_profile=profile)
+                policy_desc = f"Baseline Heuristic ({profile.upper()}, fallback: {e})"
+        else:
+            decision_policy = BaselineDecisionPolicy(risk_profile=profile)
+            policy_desc = f"Baseline Heuristic ({profile.upper()})"
+    elif policy_desc is None:
+        policy_desc = policy.upper()
 
     if verbose:
         print(f"\n=========================================================================================")
@@ -305,6 +405,9 @@ def simulate_and_compare(
         lap_rows = df_laps[(df_laps["LapNumber"] == lap_num) & (df_laps["Driver"] != driver)]
         c_times = lap_rows["CumLapTime"].dropna().tolist()
         competitor_times_by_lap[lap_num] = sorted(c_times)
+
+    lap_history_by_lap = build_lap_history_index(df_laps) if not snapshots else {}
+    lap_rows_by_lap = {int(l): grp for l, grp in df_laps.groupby("LapNumber", sort=False)} if not snapshots else {}
 
     # Initialize simulation state
     first_row = ego_laps.iloc[0]
@@ -379,7 +482,15 @@ def simulate_and_compare(
             if lap_idx - 1 < len(snapshots) and snapshots:
                 rs = build_race_state_from_snapshot(snapshots[lap_idx - 1])
             else:
-                rs = build_race_state_from_csv(df_laps, lap_num, total_laps, gp_name)
+                rs = build_race_state_from_csv(
+                    df_laps,
+                    lap_num,
+                    total_laps,
+                    gp_name,
+                    year=year,
+                    history_override=lap_history_by_lap.get(lap_num, []),
+                    lap_rows_override=lap_rows_by_lap.get(lap_num),
+                )
 
             # Update ego participant in state to reflect AI's counterfactual state
             if driver in rs.participants:

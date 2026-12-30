@@ -239,6 +239,70 @@ class TyreDegAdapter:
                             continue
             self.model = loaded_model
 
+        self._booster_owner: Any = None
+        self._booster: Any = None
+        self._iteration_range: tuple[int, int] | None = None
+
+    def _predict_batch(self, rows: list[dict[str, Any]]) -> np.ndarray:
+        """Predict tyre degradation for feature dicts using fast XGBoost inplace inference when available."""
+        model = self.model
+        if model is not self._booster_owner:
+            self._booster_owner = model
+            self._booster = None
+            self._iteration_range = None
+            if isinstance(model, xgb.XGBModel):
+                try:
+                    booster = model.get_booster()
+                    booster.set_param({"nthread": 1})
+                    best_it = getattr(model, "best_iteration", None)
+                    self._booster = booster
+                    self._iteration_range = (0, int(best_it) + 1) if best_it is not None else None
+                except Exception:
+                    self._booster = None
+
+        if self._booster is not None:
+            arr = np.asarray([[r[c] for c in self.feature_cols] for r in rows], dtype=np.float32)
+            if self._iteration_range is not None:
+                preds = np.asarray(
+                    self._booster.inplace_predict(arr, iteration_range=self._iteration_range),
+                    dtype=np.float64,
+                )
+            else:
+                preds = np.asarray(self._booster.inplace_predict(arr), dtype=np.float64)
+            return self._apply_dry_late_stint_tail(rows, preds)
+
+        df_batch = pd.DataFrame(rows)[self.feature_cols]
+        return np.asarray(model.predict(df_batch))
+
+    # Compound_Encoded (SOFT=1, MEDIUM=2, HARD=3) -> (tail_start_age, linear_slope, accel_coeff).
+    # Compensates for XGBoost leaf saturation on long dry stints past training support.
+    _DRY_LATE_STINT_TAIL: dict[int, tuple[float, float, float]] = {
+        1: (13.0, 0.055, 0.015),
+        2: (16.0, 0.045, 0.011),
+        3: (20.0, 0.042, 0.009),
+    }
+
+    @classmethod
+    def _apply_dry_late_stint_tail(cls, rows: list[dict[str, Any]], preds: np.ndarray) -> np.ndarray:
+        """Add progressive compound-specific late-stint degradation past tree split saturation."""
+        out = np.array(preds, dtype=np.float64, copy=True)
+        tail_map = cls._DRY_LATE_STINT_TAIL
+        for i, row in enumerate(rows):
+            params = tail_map.get(int(row.get("Compound_Encoded", 0)))
+            if params is None:
+                continue
+            start_age, slope, accel = params
+            excess = float(row.get("TyreAge", 0.0)) - start_age
+            if excess > 0.0:
+                out[i] += slope * excess + accel * (excess ** 1.35)
+        return out
+
+    def reset(self) -> None:
+        """Reset per-race stint and residual tracking history."""
+        self._driver_residuals.clear()
+        self._driver_stints.clear()
+        self._last_recorded_lap.clear()
+
     def resolve_circuit(self, state: RaceState) -> str:
         """Resolve the canonical circuit name from RaceState attributes."""
         candidates = [
@@ -329,17 +393,15 @@ class TyreDegAdapter:
         is_sc = 1 if (cond and cond.has_safety_car) else 0
         is_vsc = 1 if (cond and cond.has_vsc) else 0
 
-        # 7. Dynamic Lag1 residual and rolling 3-lap trend tracking
+        # 7. Dynamic Lag1 residual and rolling 3-lap trend tracking (pure read-only)
         driver_code = participant.driver or "UNKNOWN"
         stint_idx = int(participant.stint or 1)
 
-        # Reset residuals if driver entered a new stint
-        if self._driver_stints.get(driver_code) != stint_idx:
-            self._driver_stints[driver_code] = stint_idx
-            self._driver_residuals[driver_code] = []
-            self._last_recorded_lap[driver_code] = 0
-
-        res_history = self._driver_residuals.get(driver_code, [])
+        recorded_stint = self._driver_stints.get(driver_code)
+        if recorded_stint is None or recorded_stint == stint_idx:
+            res_history = self._driver_residuals.get(driver_code, [])
+        else:
+            res_history = []
 
         # Lag 1 residual (from previous lap in this stint, bounded to prevent outlier divergence)
         lag1_residual = float(np.clip(res_history[-1], -4.0, 6.0)) if res_history else 0.0
@@ -387,6 +449,13 @@ class TyreDegAdapter:
         for driver_code, participant in state.participants.items():
             if not participant.is_active:
                 continue
+
+            stint_idx = int(participant.stint or 1)
+            if self._driver_stints.get(driver_code) != stint_idx:
+                self._driver_stints[driver_code] = stint_idx
+                self._driver_residuals[driver_code] = []
+                self._last_recorded_lap[driver_code] = 0
+
             last_lap_time = participant.last_lap_time_seconds
             if (
                 last_lap_time is None
@@ -427,8 +496,7 @@ class TyreDegAdapter:
             return None
 
         features = self.build_features(state, participant)
-        df_row = pd.DataFrame([features])[self.feature_cols]
-        pred_deg = float(self.model.predict(df_row)[0])
+        pred_deg = float(self._predict_batch([features])[0])
 
         cond = state.current_conditions
         if cond and cond.has_safety_car:

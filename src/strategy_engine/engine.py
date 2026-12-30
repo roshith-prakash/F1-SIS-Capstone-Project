@@ -132,7 +132,7 @@ class StrategyEngine:
         sc_adapter = None
         try:
             from sc_risk.adapter import SCRiskAdapter
-            sc_prior_path = Path("models") / "SC Estimation" / "sc_vsc_historical_prior.csv"
+            sc_prior_path = Path(__file__).resolve().parent.parent.parent / "models" / "SC Estimation" / "sc_vsc_historical_prior.csv"
             if sc_prior_path.exists():
                 sc_adapter = SCRiskAdapter(str(sc_prior_path))
         except Exception:
@@ -187,6 +187,16 @@ class StrategyEngine:
             default_profile=default_profile,
             random_seed=random_seed,
         )
+
+    def reset_race_state(self) -> None:
+        """Reset per-race simulator caches and stateful ML adapter trackers."""
+        self.simulator.clear_cache(include_overtake=True)
+        for adapter in (self.simulator.lap_time_adapter, self.simulator.tyre_deg_adapter):
+            if adapter is not None and hasattr(adapter, "reset"):
+                adapter.reset()
+        opp = self.simulator.opponent_interface
+        if opp is not None and hasattr(opp, "reset"):
+            opp.reset()
 
     def evaluate_race_state(
         self,
@@ -266,7 +276,8 @@ class StrategyEngine:
             ]
 
 
-        # Step 2: Simulate Candidates with Monte Carlo Rollouts
+        # Step 2: Simulate Candidates with Monte Carlo Rollouts (refresh pace/pit caches per lap, keep stateless overtake cache)
+        self.simulator.clear_cache(include_overtake=False)
         sim_results = self.simulator.simulate_all(
             state=state,
             ego_driver=ego_driver,
