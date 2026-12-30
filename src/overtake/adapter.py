@@ -56,7 +56,7 @@ class OvertakeAdapter:
 
         # High-performance simulation inference caches
         self._cache: dict[tuple[Any, ...], float] = {}
-        self._dirty_air_cache: dict[tuple[float, str], float] = {}
+        self._dirty_air_cache: dict[tuple[float, str, bool], float] = {}
         self._prewarmed_circuits: set[str] = set()
         self._fast_owner: Any = None
         self._fast_cal_folds: list[tuple[Any, tuple[int, int] | None, np.ndarray, np.ndarray]] | None = None
@@ -307,8 +307,8 @@ class OvertakeAdapter:
             Interval from the car ahead to its predecessor. If < 1.0s and gap_seconds < 1.0s,
             automatically triggers DRS train dampening.
         """
-        # Under Safety Car, overtaking is illegal
-        if is_sc:
+        # Under Safety Car or VSC, overtaking is illegal
+        if is_sc or is_vsc:
             return 0.0
 
         # Beyond 2.0s gap, probability of an on-track pass on the next lap is negligible
@@ -452,7 +452,7 @@ class OvertakeAdapter:
         """
         if gap_seconds >= 1.5:
             return 1.0
-        if is_drs_train or (gap_seconds < 1.0 and is_drs_train):
+        if is_drs_train:
             return DRS_TRAIN_TYRE_WEAR_MULTIPLIER
         if gap_seconds < 1.0:
             return 1.15

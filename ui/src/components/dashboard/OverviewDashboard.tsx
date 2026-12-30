@@ -39,7 +39,7 @@ export function OverviewDashboard() {
           label="Gap to Leader"
           value={formatGap(gap)}
           size="xl"
-          subValue={ego?.interval_ahead ? `Interval ${formatInterval(ego.interval_ahead)}` : "Leading"}
+          subValue={ego?.interval_ahead != null && ego.position > 1 ? `Interval ${formatInterval(ego.interval_ahead)}` : "Leading"}
         />
 
         <Metric
@@ -93,7 +93,7 @@ export function OverviewDashboard() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>Undercut exposure</span>
                   <RiskIndicator
-                    level={positionNum > 1 && (ego?.interval_ahead || 5.0) < 2.0 ? "HIGH" : "LOW"}
+                    level={positionNum > 1 && (ego?.interval_ahead ?? 5.0) < 2.0 ? "HIGH" : "LOW"}
                     size="sm"
                   />
                 </div>

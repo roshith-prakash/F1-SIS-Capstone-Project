@@ -68,7 +68,7 @@ export interface RecommendationPayload {
   planned_pit_laps?: number[] | null;
   evaluation_time_ms?: number | null;
   user_adopted_strategy_id?: string | null;
-  active_override?: { action: string; compound: string; target_lap: number } | null;
+  active_override?: { action: string; compound: string | null; target_lap: number } | null;
 }
 
 export interface SCProbabilities {
@@ -99,7 +99,7 @@ export interface LapCompletePayload {
   sc_probabilities: SCProbabilities;
   event_probabilities: EventProbabilities;
   evaluation_time_ms?: number | null;
-  active_override?: { action: string; compound: string; target_lap: number } | null;
+  active_override?: { action: string; compound: string | null; target_lap: number } | null;
   adopted_strategy_id?: string | null;
 }
 
@@ -107,6 +107,14 @@ export interface OverrideRequest {
   action: "pit_next_lap" | "pit_this_lap" | "stay_out" | "adopt_strategy" | "clear";
   compound?: string;
   strategy_id?: string;
+  target_lap?: number;
+}
+
+export interface OverrideResponse {
+  status: string;
+  active_override?: { action: string; compound: string | null; target_lap: number } | null;
+  adopted_strategy_id?: string | null;
+  strategy_id?: string | null;
 }
 
 export interface SandboxResult {

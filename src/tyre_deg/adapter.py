@@ -272,7 +272,8 @@ class TyreDegAdapter:
             return self._apply_dry_late_stint_tail(rows, preds)
 
         df_batch = pd.DataFrame(rows)[self.feature_cols]
-        return np.asarray(model.predict(df_batch))
+        preds = np.asarray(model.predict(df_batch), dtype=np.float64)
+        return preds
 
     # Compound_Encoded (SOFT=1, MEDIUM=2, HARD=3) -> (tail_start_age, linear_slope, accel_coeff).
     # Compensates for XGBoost leaf saturation on long dry stints past training support.
@@ -527,8 +528,7 @@ class TyreDegAdapter:
         if not rows:
             return {}
 
-        df_batch = pd.DataFrame(rows)[self.feature_cols]
-        preds = self.model.predict(df_batch)
+        preds = self._predict_batch(rows)
 
         cond = state.current_conditions
         mult = 1.0

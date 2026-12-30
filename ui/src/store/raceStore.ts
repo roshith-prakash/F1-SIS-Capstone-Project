@@ -45,7 +45,7 @@ interface RaceStoreState {
   sandboxResult: SandboxResult | null;
 
   // User Strategic & Tactical Overrides
-  activeOverride: { action: string; compound: string; target_lap: number } | null;
+  activeOverride: { action: string; compound: string | null; target_lap: number } | null;
   adoptedStrategyId: string | null;
 
   // Actions
@@ -58,7 +58,7 @@ interface RaceStoreState {
   setRaceComplete: (totalLaps?: number) => void;
   setSandboxLoading: (loading: boolean) => void;
   setSandboxResult: (res: SandboxResult | null) => void;
-  setActiveOverride: (override: { action: string; compound: string; target_lap: number } | null) => void;
+  setActiveOverride: (override: { action: string; compound: string | null; target_lap: number } | null) => void;
   setAdoptedStrategyId: (id: string | null) => void;
   setSocketStatus: (status: "disconnected" | "connecting" | "connected" | "error") => void;
   setError: (err: string | null) => void;
@@ -179,7 +179,10 @@ export const useRaceStore = create<RaceStoreState>((set) => ({
         lastAction: payload.recommendation.action,
         isRaceComplete: payload.race_complete,
         activeOverride: payload.active_override ?? null,
-        adoptedStrategyId: payload.adopted_strategy_id ?? state.adoptedStrategyId,
+        adoptedStrategyId:
+          "adopted_strategy_id" in payload
+            ? (payload.adopted_strategy_id ?? null)
+            : state.adoptedStrategyId,
         lapHistory: nextHistory,
         batchRemaining: nextRemaining,
         batchDone: nextRemaining > 0 ? nextDone : 0,

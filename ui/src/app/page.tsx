@@ -92,8 +92,8 @@ export default function SetupPage() {
       setSessionInfo(1, resp.total_laps, resp.driver);
       setIsConfigured(true);
       router.push("/race");
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to initialize race session");
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to initialize race session");
       setIsLaunching(false);
     }
   };

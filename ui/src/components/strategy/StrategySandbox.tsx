@@ -7,7 +7,7 @@ import { simulateSandboxScenario } from "@/lib/api";
 import { formatPosition, formatScore } from "@/lib/formatters";
 
 export function StrategySandbox() {
-  const { lapData, sandboxLoading, sandboxResult, setSandboxLoading, setSandboxResult, isCalculating } = useRaceStore();
+  const { lapData, currentLap, sandboxLoading, sandboxResult, setSandboxLoading, setSandboxResult, isCalculating } = useRaceStore();
   const { armOverride } = useRaceSocket();
   const [action, setAction] = useState<string>("pit_next_lap");
   const [compound, setCompound] = useState<string>("HARD");
@@ -22,8 +22,8 @@ export function StrategySandbox() {
     try {
       const res = await simulateSandboxScenario(action, compound, stayOutLaps);
       setSandboxResult(res);
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to run simulation");
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to run simulation");
     } finally {
       setSandboxLoading(false);
     }
@@ -217,16 +217,23 @@ export function StrategySandbox() {
             <button
               type="button"
               onClick={async () => {
+                setErrorMsg(null);
                 try {
-                  await armOverride(action, isPitAction ? compound : undefined);
+                  const targetLap = action === "pit_next_lap" ? currentLap + 2 : currentLap + 1;
+                  await armOverride(
+                    action,
+                    isPitAction ? compound : undefined,
+                    undefined,
+                    targetLap
+                  );
                   setArmSuccess(
                     action === "stay_out"
-                      ? "Stay Out armed for next lap"
-                      : `Pit call armed (${compound})`
+                      ? `Stay Out armed for Lap ${targetLap}`
+                      : `Pit call armed for Lap ${targetLap} (${compound})`
                   );
                   setTimeout(() => setArmSuccess(null), 4000);
-                } catch (err: any) {
-                  setErrorMsg(err.message || "Failed to arm override");
+                } catch (err: unknown) {
+                  setErrorMsg(err instanceof Error ? err.message : "Failed to arm override");
                 }
               }}
               disabled={isCalculating}

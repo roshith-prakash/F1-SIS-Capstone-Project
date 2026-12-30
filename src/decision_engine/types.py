@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Any
 
 
 class ImmediateAction(Enum):
@@ -26,7 +27,7 @@ class DecisionExplanation:
     top_candidates_utilities: dict[str, float] = field(default_factory=dict)
     summary: str = ""
 
-    def to_dict(self) -> dict[str, any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "selected_strategy_id": self.selected_strategy_id,
             "immediate_action": self.immediate_action.value,

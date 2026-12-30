@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useRaceStore } from "@/store/raceStore";
 import { useRaceSocket } from "@/hooks/useRaceSocket";
@@ -19,6 +19,7 @@ export default function LiveRaceDashboard() {
   const router = useRouter();
   const { isConfigured, currentLap, totalLaps, lapData, isCalculating, isRaceComplete, socketStatus, batchRemaining } = useRaceStore();
   const { advance } = useRaceSocket();
+  const autoAdvancedRef = useRef(false);
 
   useEffect(() => {
     if (!isConfigured && !lapData) {
@@ -27,12 +28,17 @@ export default function LiveRaceDashboard() {
   }, [isConfigured, lapData, router]);
 
   useEffect(() => {
+    if (!isConfigured) {
+      autoAdvancedRef.current = false;
+      return;
+    }
     if (
-      isConfigured &&
+      !autoAdvancedRef.current &&
       !lapData &&
       !isCalculating &&
       (socketStatus === "connected" || socketStatus === "error")
     ) {
+      autoAdvancedRef.current = true;
       advance();
     }
   }, [isConfigured, lapData, isCalculating, socketStatus, advance]);

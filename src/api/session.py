@@ -106,6 +106,29 @@ def get_session() -> RaceSession:
 
 
 def reset_session() -> RaceSession:
+    """Reset the singleton session in-place while preserving active WebSocket connections."""
     global _session
-    _session = RaceSession()
+    _session.race_file = ""
+    _session.driver = "VER"
+    _session.profile = "balanced"
+    _session.rollouts = 20
+    _session.horizon_laps = 16
+    _session.current_lap = 0
+    _session.total_laps = 0
+    _session.is_running = False
+    _session.is_complete = False
+    _session.df_laps = None
+    _session.lap_cache = {}
+    _session.strategy_engine = None
+    _session.decision_policy = None
+    _session.state_manager = None
+    _session.active_override = None
+    _session.adopted_strategy_id = None
+    _session.ego_driver_overrides = None
+    _session.committed_strategy_id = None
+    _session.committed_strategy_family = None
+    _session.committed_streak = 0
+    _session.last_regime_signature = None
+    _session.last_ego_position = None
+    _session._progress_cb = None
     return _session

@@ -43,7 +43,8 @@ export function OpponentModelCard() {
   if (rivalAhead) {
     const age = rivalAhead.tyre_life;
     const modelProb = typeof rivalAhead.pit_probability === "number" ? rivalAhead.pit_probability : (age > 20 ? 0.65 : 0.25);
-    const threat: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" = rivalAhead.threat_level || ((ego.interval_ahead || 5.0) < 1.8 ? "HIGH" : "MEDIUM");
+    const intervalAhead = ego.interval_ahead ?? 5.0;
+    const threat: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" = rivalAhead.threat_level || (intervalAhead < 1.8 ? "HIGH" : "MEDIUM");
     const undercutPct = Math.round((lapData?.event_probabilities?.undercut_success ?? 0.5) * 100);
 
     rivals.push({
@@ -60,7 +61,7 @@ export function OpponentModelCard() {
   }
 
   if (rivalBehind) {
-    const gap = rivalBehind.interval_ahead || 2.4;
+    const gap = rivalBehind.interval_ahead ?? 2.4;
     const age = rivalBehind.tyre_life;
     const modelProb = typeof rivalBehind.pit_probability === "number" ? rivalBehind.pit_probability : (age > 18 ? 0.55 : 0.20);
     const threat: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" = rivalBehind.threat_level || (gap < 2.0 ? "HIGH" : gap < 3.5 ? "MEDIUM" : "LOW");
@@ -120,7 +121,7 @@ export function OpponentModelCard() {
 
               <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px 10px", fontSize: "0.74rem", color: "var(--text-secondary)" }}>
                 <span className="font-mono" style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>
-                  Pit 3L: {Math.round(r.pitProb * 100)}%
+                  Pit 1L: {Math.round(r.pitProb * 100)}%
                 </span>
                 <div style={{ flex: "1 1 60px", minWidth: "60px", height: "3px", background: "var(--surface-tertiary)", borderRadius: "var(--radius-pill)", overflow: "hidden" }}>
                   <div

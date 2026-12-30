@@ -20,7 +20,6 @@ export function CalculatingOverlay() {
 
   React.useEffect(() => {
     if (!isCalculating || !calculationStartTime) {
-      setElapsedSec(0);
       return;
     }
     const timer = setInterval(() => {
@@ -28,6 +27,8 @@ export function CalculatingOverlay() {
     }, 80);
     return () => clearInterval(timer);
   }, [isCalculating, calculationStartTime]);
+
+  const displayElapsedSec = isCalculating && calculationStartTime ? elapsedSec : 0;
 
   if (!isCalculating && batchRemaining === 0) return null;
 
@@ -67,7 +68,7 @@ export function CalculatingOverlay() {
           {progressMessage || "Evaluating strategies"}
         </span>
         <span className="font-mono" style={{ color: "var(--text-muted)", fontSize: "0.72rem", flexShrink: 0 }}>
-          {elapsedSec.toFixed(1)}s
+          {displayElapsedSec.toFixed(1)}s
         </span>
         {isBatch && (
           <button

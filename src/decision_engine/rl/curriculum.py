@@ -24,10 +24,11 @@ class CurriculumScheduler:
         4: "Full Grand Prix (52 laps, full field)",
     }
 
+    # Aligned with StrategyRewardCalculator scale (max ~1.0 terminal + ~0.1/pos gained)
     STAGE_THRESHOLDS = {
-        1: 5.0,   # Rolling average reward threshold to advance from Stage 1 -> 2
-        2: 4.0,   # Stage 2 -> 3
-        3: 3.0,   # Stage 3 -> 4
+        1: 0.72,  # Stage 1 -> 2 (consistent P1/P2 finish in 3-car sprint)
+        2: 0.65,  # Stage 2 -> 3 (consistent podium / points finish in 5-car pit window)
+        3: 0.55,  # Stage 3 -> 4 (solid finish under SC chaos)
     }
 
     def __init__(

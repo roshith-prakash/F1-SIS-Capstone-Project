@@ -13,6 +13,9 @@ from src.api.engine import evaluate_lap
 
 router = APIRouter(tags=["websocket"])
 
+ALLOWED_OVERRIDE_ACTIONS = {"pit_next_lap", "pit_this_lap", "stay_out", "adopt_strategy", "clear"}
+ALLOWED_DRY_COMPOUNDS = {"SOFT", "MEDIUM", "HARD"}
+
 
 @router.websocket("/ws/race")
 async def race_websocket(websocket: WebSocket):
@@ -38,23 +41,76 @@ async def race_websocket(websocket: WebSocket):
             except Exception:
                 continue
 
+            session = get_session()
+            session.websockets.add(websocket)
             event_type = msg.get("event")
 
             if event_type == "ping":
                 await websocket.send_json({"event": "pong"})
 
             elif event_type == "set_override":
+                if not session.is_initialised():
+                    await websocket.send_json({
+                        "event": "error",
+                        "message": "Race session is not initialised. Please configure a race first.",
+                    })
+                    continue
+
                 act = msg.get("action")
+                if act not in ALLOWED_OVERRIDE_ACTIONS:
+                    await websocket.send_json({
+                        "event": "error",
+                        "message": f"Invalid override action '{act}'.",
+                    })
+                    continue
+
                 if act == "clear":
                     session.active_override = None
                     session.adopted_strategy_id = None
                 elif act == "adopt_strategy":
-                    session.adopted_strategy_id = msg.get("strategy_id")
+                    sid = msg.get("strategy_id")
+                    if not sid:
+                        await websocket.send_json({
+                            "event": "error",
+                            "message": "strategy_id is required for adopt_strategy.",
+                        })
+                        continue
+                    session.adopted_strategy_id = sid
                 else:
-                    target_lap = session.current_lap if act == "pit_this_lap" else session.current_lap + 1
+                    raw_target_lap = msg.get("target_lap")
+                    if raw_target_lap is not None:
+                        try:
+                            target_lap = int(raw_target_lap)
+                        except (TypeError, ValueError):
+                            await websocket.send_json({
+                                "event": "error",
+                                "message": "Invalid target_lap value.",
+                            })
+                            continue
+                        if target_lap < session.current_lap or (session.total_laps > 0 and target_lap > session.total_laps):
+                            await websocket.send_json({
+                                "event": "error",
+                                "message": f"target_lap must be between {session.current_lap} and {session.total_laps}.",
+                            })
+                            continue
+                    else:
+                        target_lap = session.current_lap if act == "pit_this_lap" else session.current_lap + 1
+
+                    if act == "stay_out":
+                        override_comp: str | None = None
+                    else:
+                        comp = (msg.get("compound") or "MEDIUM").strip().upper()
+                        if comp not in ALLOWED_DRY_COMPOUNDS:
+                            await websocket.send_json({
+                                "event": "error",
+                                "message": f"Invalid compound '{msg.get('compound')}'.",
+                            })
+                            continue
+                        override_comp = comp
+
                     session.active_override = {
                         "action": act,
-                        "compound": (msg.get("compound") or "MEDIUM").upper(),
+                        "compound": override_comp,
                         "target_lap": target_lap,
                     }
                 await session.send({
@@ -115,8 +171,8 @@ async def race_websocket(websocket: WebSocket):
                         })
 
     except WebSocketDisconnect:
-        session.websockets.discard(websocket)
+        get_session().websockets.discard(websocket)
     except Exception:
-        session.websockets.discard(websocket)
+        get_session().websockets.discard(websocket)
     finally:
-        session.websockets.discard(websocket)
+        get_session().websockets.discard(websocket)

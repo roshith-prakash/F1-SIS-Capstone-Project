@@ -6,7 +6,7 @@ Pydantic request/response schemas for the F1-SIS FastAPI backend.
 from __future__ import annotations
 
 from typing import Any, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 # ── Requests ──────────────────────────────────────────────────────────────────
@@ -15,8 +15,8 @@ class SetupRequest(BaseModel):
     race_file: str           # relative path under data_fastf1_v1/laps/
     driver: str              # e.g. "VER"
     profile: str = "balanced"
-    rollouts: int = 20
-    horizon_laps: int = 16
+    rollouts: int = Field(default=20, ge=1, le=500)
+    horizon_laps: int = Field(default=16, ge=0, le=100)
 
 
 class SandboxRequest(BaseModel):
@@ -173,3 +173,4 @@ class OverrideRequest(BaseModel):
     action: str  # "pit_next_lap", "pit_this_lap", "stay_out", "adopt_strategy", "clear"
     compound: Optional[str] = None
     strategy_id: Optional[str] = None
+    target_lap: Optional[int] = Field(default=None, ge=1)

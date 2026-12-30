@@ -58,17 +58,18 @@ app = FastAPI(
 #   • local dev:   CORS_ORIGINS is unset → allow all ("*")
 #   • production:  set CORS_ORIGINS=https://your-app.vercel.app in HF Spaces
 # ---------------------------------------------------------------------------
-_raw_origins = os.environ.get("CORS_ORIGINS", "*")
-cors_origins: list[str] | str = (
-    [o.strip() for o in _raw_origins.split(",")]
-    if _raw_origins != "*"
+_raw_origins = os.environ.get("CORS_ORIGINS", "*").strip()
+cors_origins: list[str] = (
+    [o.strip() for o in _raw_origins.split(",") if o.strip()]
+    if _raw_origins and _raw_origins != "*"
     else ["*"]
 )
+allow_creds = "*" not in cors_origins
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_credentials=True,
+    allow_credentials=allow_creds,
     allow_methods=["*"],
     allow_headers=["*"],
 )

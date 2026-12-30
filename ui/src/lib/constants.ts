@@ -28,6 +28,7 @@ export const TEAM_COLORS: Record<string, string> = {
   "Unknown": "#9CA3AF",
 };
 
+// Normalized shares of BaselineDecisionPolicy weights (p_win, p_podium, |tyre_risk|, robustness)
 export const RISK_PROFILES = [
   {
     id: "balanced",
@@ -37,7 +38,7 @@ export const RISK_PROFILES = [
     bg: "#EFF6FF",
     border: "#BFDBFE",
     description: "Evenly balanced trade-off between track position, tyre preservation, and safety car readiness.",
-    weights: { win: 0.25, podium: 0.25, tyre: 0.25, robustness: 0.25 },
+    weights: { win: 0.33, podium: 0.27, tyre: 0.20, robustness: 0.20 },
   },
   {
     id: "aggressive",
@@ -47,7 +48,7 @@ export const RISK_PROFILES = [
     bg: "#FEF2F2",
     border: "#FECACA",
     description: "Maximises win and podium probabilities. Accepts higher tyre degradation and traffic exposure.",
-    weights: { win: 0.45, podium: 0.35, tyre: 0.10, robustness: 0.10 },
+    weights: { win: 0.56, podium: 0.33, tyre: 0.06, robustness: 0.05 },
   },
   {
     id: "conservative",
@@ -57,7 +58,7 @@ export const RISK_PROFILES = [
     bg: "#F0FDF4",
     border: "#BBF7D0",
     description: "Minimises tyre cliff risks and unexpected variance. Prioritises steady, guaranteed points finishes.",
-    weights: { win: 0.10, podium: 0.20, tyre: 0.40, robustness: 0.30 },
+    weights: { win: 0.13, podium: 0.13, tyre: 0.33, robustness: 0.41 },
   },
   {
     id: "opportunistic",
@@ -67,7 +68,7 @@ export const RISK_PROFILES = [
     bg: "#FFFBEB",
     border: "#FDE68A",
     description: "Positions the car to exploit Safety Cars, VSC periods, and weather volatility with strategic flexibility.",
-    weights: { win: 0.30, podium: 0.30, tyre: 0.15, robustness: 0.25 },
+    weights: { win: 0.39, podium: 0.28, tyre: 0.11, robustness: 0.22 },
   },
   {
     id: "defensive",
@@ -77,24 +78,26 @@ export const RISK_PROFILES = [
     bg: "#FAF5FF",
     border: "#E9D5FF",
     description: "Covers off direct rival undercuts and prioritises track position retention over long-run tyre offset.",
-    weights: { win: 0.20, podium: 0.30, tyre: 0.20, robustness: 0.30 },
+    weights: { win: 0.19, podium: 0.25, tyre: 0.25, robustness: 0.31 },
   },
 ];
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const rawApiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+export const API_BASE_URL = rawApiUrl;
 
 // Derive a WebSocket URL from NEXT_PUBLIC_WS_URL if set, otherwise fall back
 // to a URL built from NEXT_PUBLIC_API_URL (swapping http→ws / https→wss).
 // This means you only need to set ONE env var on Vercel.
 function deriveWsUrl(): string {
   if (process.env.NEXT_PUBLIC_WS_URL) {
-    return process.env.NEXT_PUBLIC_WS_URL;
+    return process.env.NEXT_PUBLIC_WS_URL.replace(/\/+$/, "");
   }
   if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL
-      .replace(/^https:\/\//, "wss://")
-      .replace(/^http:\/\//, "ws://")
-      + "/ws/race";
+    return (
+      rawApiUrl
+        .replace(/^https:\/\//, "wss://")
+        .replace(/^http:\/\//, "ws://") + "/ws/race"
+    );
   }
   return "ws://localhost:8000/ws/race";
 }

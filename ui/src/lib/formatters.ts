@@ -49,5 +49,5 @@ export function formatPosition(pos: number | null | undefined): string {
   if (pos === null || pos === undefined || isNaN(pos)) {
     return "P--";
   }
-  return `P${pos < 10 && Number.isInteger(pos) ? "" : ""}${pos.toFixed(Number.isInteger(pos) ? 0 : 1)}`;
+  return `P${pos.toFixed(Number.isInteger(pos) ? 0 : 1)}`;
 }

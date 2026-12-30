@@ -126,8 +126,9 @@ class F1StrategyEnv(gym.Env):
 
         # Observation space matching StateEncoder dimensions (13 or 16)
         obs_dim = getattr(self.state_encoder, "state_dim", 13)
+        obs_low = -1.0 if getattr(self.state_encoder, "extended", False) else 0.0
         self.observation_space = spaces.Box(
-            low=0.0, high=2.0, shape=(obs_dim,), dtype=np.float32
+            low=obs_low, high=2.0, shape=(obs_dim,), dtype=np.float32
         )
 
         # Action space: index selecting a candidate strategy (0 to max_candidates - 1)
@@ -598,8 +599,12 @@ class F1StrategyEnv(gym.Env):
                     except Exception:
                         p_overtake = 0.45
 
-                    # If overtake not achieved, apply dirty air wake penalty to car behind
-                    if self.py_rng.random() >= p_overtake:
+                    # Apply overtake swap on success, or dirty air wake penalty on failure
+                    if self.py_rng.random() < p_overtake:
+                        target_behind_time = float(ahead.total_race_time_seconds or 0.0) - 0.1
+                        behind.total_race_time_seconds = target_behind_time
+                        ahead.total_race_time_seconds = float(ahead.total_race_time_seconds or 0.0) + 0.2
+                    else:
                         try:
                             dirty_air = self.overtake_adapter.predict_dirty_air_penalty(
                                 gap_seconds=max(0.1, gap),

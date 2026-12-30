@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useRef } from "react";
 import { useRaceStore } from "@/store/raceStore";
 import { WS_BASE_URL } from "@/lib/constants";
-import { advanceRaceLap, setRaceOverride } from "@/lib/api";
+import { advanceRaceLap, fetchRaceHistory, setRaceOverride } from "@/lib/api";
 
 let socketInstance: WebSocket | null = null;
-let reconnectTimer: NodeJS.Timeout | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function useRaceSocket() {
   const {
@@ -22,10 +22,13 @@ export function useRaceSocket() {
     setAdoptedStrategyId,
     isCalculating,
     isRaceComplete,
+    socketStatus,
     currentLap,
     totalLaps,
     lapData,
   } = useRaceStore();
+
+  const connectRef = useRef<() => void>(() => {});
 
   const connect = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -55,6 +58,19 @@ export function useRaceSocket() {
               if (msg.total_laps && msg.is_initialised) {
                 setSessionInfo(msg.current_lap || 1, msg.total_laps, msg.driver);
                 setIsConfigured(true);
+                if (!useRaceStore.getState().lapData) {
+                  fetchRaceHistory()
+                    .then((items) => {
+                      items.forEach((item) => {
+                        if (item.full_data) {
+                          applyLapComplete(item.full_data);
+                        }
+                      });
+                    })
+                    .catch(() => {
+                      // ignore if history unavailable
+                    });
+                }
               }
               break;
 
@@ -101,10 +117,13 @@ export function useRaceSocket() {
 
       ws.onclose = () => {
         setSocketStatus("disconnected");
+        if (useRaceStore.getState().isCalculating) {
+          setError("WebSocket connection lost during lap calculation.");
+        }
         socketInstance = null;
         if (reconnectTimer) clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(() => {
-          connect();
+          connectRef.current();
         }, 3000);
       };
     } catch {
@@ -117,28 +136,43 @@ export function useRaceSocket() {
     setRaceComplete,
     setSocketStatus,
     setSessionInfo,
+    setIsConfigured,
     setError,
     setActiveOverride,
     setAdoptedStrategyId,
   ]);
 
   useEffect(() => {
+    connectRef.current = connect;
     connect();
   }, [connect]);
 
   const armOverride = useCallback(
-    async (action: string, compound?: string, strategy_id?: string) => {
+    async (
+      action: string,
+      compound?: string,
+      strategy_id?: string,
+      target_lap?: number
+    ) => {
       if (socketInstance && socketInstance.readyState === WebSocket.OPEN) {
         socketInstance.send(
-          JSON.stringify({ event: "set_override", action, compound, strategy_id })
+          JSON.stringify({ event: "set_override", action, compound, strategy_id, target_lap })
         );
       } else {
         try {
-          const res = await setRaceOverride(action, compound, strategy_id);
-          setActiveOverride(res.active_override ?? null);
-          setAdoptedStrategyId(res.adopted_strategy_id ?? null);
-        } catch (err: any) {
-          setError(err.message || "Failed to set strategy override");
+          const res = await setRaceOverride(action, compound, strategy_id, target_lap);
+          if ("active_override" in res) {
+            setActiveOverride(res.active_override ?? null);
+          }
+          if ("adopted_strategy_id" in res) {
+            setAdoptedStrategyId(res.adopted_strategy_id ?? null);
+          } else if (action === "adopt_strategy") {
+            setAdoptedStrategyId(res.strategy_id ?? strategy_id ?? null);
+          }
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Failed to set strategy override";
+          setError(message);
+          throw err;
         }
       }
     },
@@ -156,11 +190,16 @@ export function useRaceSocket() {
         const nextLap = lapData ? currentLap + 1 : currentLap || 1;
         startLapCalculation(nextLap, totalLaps);
         const data = await advanceRaceLap();
-        if (data && data.lap) {
+        if ("status" in data) {
+          if (data.status === "complete") {
+            setRaceComplete(data.lap);
+          }
+        } else if (data.lap) {
           applyLapComplete(data);
         }
-      } catch (err: any) {
-        setError(err.message || "Failed to advance lap via REST");
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "Failed to advance lap via REST";
+        setError(message);
       }
     }
   }, [
@@ -171,12 +210,13 @@ export function useRaceSocket() {
     lapData,
     startLapCalculation,
     applyLapComplete,
+    setRaceComplete,
     setError,
   ]);
 
   return {
     advance,
     armOverride,
-    isConnected: socketInstance?.readyState === WebSocket.OPEN,
+    isConnected: socketStatus === "connected",
   };
 }

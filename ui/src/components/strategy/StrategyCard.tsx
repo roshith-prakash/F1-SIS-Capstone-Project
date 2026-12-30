@@ -5,7 +5,6 @@ import type { StrategyItem } from "@/types/race";
 import { useRaceStore } from "@/store/raceStore";
 import { useRaceSocket } from "@/hooks/useRaceSocket";
 import { CompoundBadge } from "@/components/ui/CompoundBadge";
-import { RiskIndicator } from "@/components/ui/RiskIndicator";
 import { formatScore, formatPosition, formatPct } from "@/lib/formatters";
 
 interface StrategyCardProps {

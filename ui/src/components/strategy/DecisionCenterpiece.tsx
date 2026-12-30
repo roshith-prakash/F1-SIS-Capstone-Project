@@ -20,7 +20,7 @@ export function DecisionCenterpiece() {
   const { armOverride } = useRaceSocket();
 
   const [showOverride, setShowOverride] = useState<boolean>(false);
-  const [overrideAction, setOverrideAction] = useState<string>("pit_next_lap");
+  const [overrideAction, setOverrideAction] = useState<string>("pit_this_lap");
   const [overrideCompound, setOverrideCompound] = useState<string>("MEDIUM");
   const [overrideArming, setOverrideArming] = useState<boolean>(false);
 
@@ -397,8 +397,8 @@ export function DecisionCenterpiece() {
                 outline: "none",
               }}
             >
-              <option value="pit_next_lap">Pit Next Lap (L{currentLap + 1})</option>
-              <option value="pit_this_lap">Pit Immediately (L{currentLap})</option>
+              <option value="pit_this_lap">Pit Next Lap (L{currentLap + 1})</option>
+              <option value="pit_next_lap">Pit in 2 Laps (L{currentLap + 2})</option>
               <option value="stay_out">Stay Out (L{currentLap + 1})</option>
             </select>
 
@@ -428,9 +428,12 @@ export function DecisionCenterpiece() {
               onClick={async () => {
                 setOverrideArming(true);
                 try {
+                  const targetLap = overrideAction === "pit_next_lap" ? currentLap + 2 : currentLap + 1;
                   await armOverride(
                     overrideAction,
-                    overrideAction !== "stay_out" ? overrideCompound : undefined
+                    overrideAction !== "stay_out" ? overrideCompound : undefined,
+                    undefined,
+                    targetLap
                   );
                 } finally {
                   setOverrideArming(false);

@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import logging
 import math
 import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SRC  = ROOT / "src"
@@ -93,13 +96,15 @@ def _ensure_loaded():
             _sc_features_vsc = joblib.load(sc_dir / "sc_risk_logit_features_vsc.joblib")
             _sc_xgb_cal_sc   = {h: joblib.load(sc_dir / f"sc_xgb_cal_h{h}_sc.joblib") for h in [1, 3, 5, 10]}
             _sc_xgb_cal_vsc  = {h: joblib.load(sc_dir / f"sc_xgb_cal_h{h}_vsc.joblib") for h in [1, 3, 5, 10]}
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to load calibrated SC/VSC XGBoost models: %s", exc)
             _sc_features_sc = _sc_features_vsc = _sc_xgb_cal_sc = _sc_xgb_cal_vsc = None
 
         # 5. Opponent Model (XGBoost + Platt/Isotonic Calibrator + Bayesian Updater)
         try:
             _opponent_model = OpponentModel.load()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to load trained OpponentModel, falling back to empty instance: %s", exc)
             _opponent_model = OpponentModel()
         _opponent_interface = MonteCarloOpponentInterface(_opponent_model)
 
@@ -249,6 +254,8 @@ def build_race_state_from_csv(df: pd.DataFrame, lap_num: int, total_laps: int, g
             position=int(row["Position"]) if pd.notna(row.get("Position")) else 10,
             compound=str(row.get("Compound", "MEDIUM")).upper(),
             tyre_life=float(row.get("TyreLife", 1.0)) if pd.notna(row.get("TyreLife")) else 1.0,
+            stint=float(row["Stint"]) if pd.notna(row.get("Stint")) else 1.0,
+            fresh_tyre=bool(row["FreshTyre"]) if pd.notna(row.get("FreshTyre")) else None,
             pit_count=max(0, int(row.get("Stint", 1)) - 1) if pd.notna(row.get("Stint")) else 0,
             total_race_time_seconds=float(row.get("CumLapTime", 0.0)) if pd.notna(row.get("CumLapTime")) else 0.0,
             last_lap_time_seconds=float(row.get("LapTimeSeconds", 85.0)) if pd.notna(row.get("LapTimeSeconds")) else 85.0,
@@ -287,10 +294,10 @@ def build_race_state_from_csv(df: pd.DataFrame, lap_num: int, total_laps: int, g
         rainfall=bool(row0.get("Rainfall", False)),
     )
 
-    # ── Populate lap_history for preceding laps (essential for SC live features)
+    # ── Populate lap_history up to and including lap_num (matches RaceStateManager convention)
     history = []
-    if lap_num > 1:
-        prev_df = df[df["LapNumber"] < lap_num]
+    if lap_num >= 1:
+        prev_df = df[df["LapNumber"] <= lap_num]
         if not prev_df.empty:
             for past_l, group in prev_df.groupby("LapNumber"):
                 gr0 = group.iloc[0]
@@ -409,18 +416,31 @@ async def evaluate_lap(session, lap_num: int) -> dict:
             target_ovr_comp = str(active_ovr.get("compound", "MEDIUM")).upper()
             if ego:
                 prior_pits = ego.pit_count
+                prior_stint = int(ego.stint or (prior_pits + 1))
                 if session.ego_driver_overrides:
                     prior_pits = session.ego_driver_overrides.get("pit_count", prior_pits)
+                    prior_stint = session.ego_driver_overrides.get("stint", prior_stint)
+                pit_loss_est = (
+                    float(pitstop_adapter.predict_mean_duration(circuit=state.location or gp_name, team=ego.team))
+                    if pitstop_adapter is not None
+                    else 22.0
+                )
+                prior_cum_loss = float(session.ego_driver_overrides.get("cum_pit_loss", 0.0)) if session.ego_driver_overrides else 0.0
                 session.ego_driver_overrides = {
                     "compound": target_ovr_comp,
                     "tyre_life": 0.0,
                     "pit_count": prior_pits + 1,
+                    "stint": prior_stint + 1,
                     "last_pit_lap": lap_num,
+                    "cum_pit_loss": prior_cum_loss + pit_loss_est,
                 }
                 ego.compound = target_ovr_comp
                 ego.tyre_life = 0.0
+                ego.laps_since_last_pit = 0
+                ego.stint = float(prior_stint + 1)
                 ego.pit_count = prior_pits + 1
                 ego.is_pit_in_lap = True
+                ego.total_race_time_seconds = float(ego.total_race_time_seconds or 0.0) + prior_cum_loss + pit_loss_est
             session.active_override = None
         elif active_ovr.get("action") == "stay_out":
             force_stay_out = True
@@ -432,9 +452,15 @@ async def evaluate_lap(session, lap_num: int) -> dict:
             laps_since = lap_num - last_pit
             ego.compound = session.ego_driver_overrides["compound"]
             ego.tyre_life = float(laps_since)
+            ego.laps_since_last_pit = int(laps_since)
+            if "stint" in session.ego_driver_overrides:
+                ego.stint = float(session.ego_driver_overrides["stint"])
             ego.pit_count = session.ego_driver_overrides["pit_count"]
             ego.is_pit_in_lap = (laps_since == 0)
             ego.is_pit_out_lap = (laps_since == 1)
+            cum_loss = float(session.ego_driver_overrides.get("cum_pit_loss", 0.0))
+            if cum_loss > 0.0:
+                ego.total_race_time_seconds = float(ego.total_race_time_seconds or 0.0) + cum_loss
 
     await session.progress("Generating candidate strategies...", 15)
 
@@ -816,9 +842,9 @@ async def evaluate_lap(session, lap_num: int) -> dict:
             "compound": p.compound or "MEDIUM",
             "tyre_life": float(p.tyre_life or 0),
             "pit_count": int(p.pit_count or 0),
-            "last_lap_time": float(p.last_lap_time_seconds) if p.last_lap_time_seconds else None,
-            "gap_to_leader": float(p.gap_to_leader_seconds) if p.gap_to_leader_seconds else None,
-            "interval_ahead": float(p.interval_to_position_ahead_seconds) if p.interval_to_position_ahead_seconds else None,
+            "last_lap_time": float(p.last_lap_time_seconds) if p.last_lap_time_seconds is not None else None,
+            "gap_to_leader": float(p.gap_to_leader_seconds) if p.gap_to_leader_seconds is not None else None,
+            "interval_ahead": float(p.interval_to_position_ahead_seconds) if p.interval_to_position_ahead_seconds is not None else None,
             "is_pit_in_lap": bool(p.is_pit_in_lap),
             "is_pit_out_lap": bool(p.is_pit_out_lap),
             "pit_probability": opp_p_pit,
@@ -868,6 +894,11 @@ async def evaluate_sandbox(session, action: str, compound: str, stay_out_laps: i
     engine = _engine
     rl_policy = _rl_decision_policy
     df = session.df_laps
+    if "CumLapTime" not in df.columns:
+        df = df.sort_values(["Driver", "LapNumber"]).copy()
+        df["CumLapTime"] = pd.to_numeric(df["LapTimeSeconds"], errors="coerce").fillna(85.0)
+        df["CumLapTime"] = df.groupby("Driver")["CumLapTime"].cumsum()
+        session.df_laps = df
     total = session.total_laps
     lap_num = max(1, session.current_lap - 1) if session.current_lap > 1 and session.current_lap not in session.lap_cache else session.current_lap
     gp_name = session.race_file.split("/")[-1].replace(".csv", "").replace("_", " ")
@@ -881,9 +912,15 @@ async def evaluate_sandbox(session, action: str, compound: str, stay_out_laps: i
             laps_since = lap_num - last_pit
             ego.compound = session.ego_driver_overrides["compound"]
             ego.tyre_life = float(laps_since)
+            ego.laps_since_last_pit = int(laps_since)
+            if "stint" in session.ego_driver_overrides:
+                ego.stint = float(session.ego_driver_overrides["stint"])
             ego.pit_count = session.ego_driver_overrides["pit_count"]
             ego.is_pit_in_lap = (laps_since == 0)
             ego.is_pit_out_lap = (laps_since == 1)
+            cum_loss = float(session.ego_driver_overrides.get("cum_pit_loss", 0.0))
+            if cum_loss > 0.0:
+                ego.total_race_time_seconds = float(ego.total_race_time_seconds or 0.0) + cum_loss
 
     current_compound = str(ego.compound if ego else "MEDIUM").upper()
     target_compound = str(compound or "HARD").upper()
@@ -1207,13 +1244,15 @@ def _estimate_undercut_success(
     else:
         net_pit_loss = 22.0
 
-    # Predicted lap pace using Lap Time and Tyre Deg submodels
+    # Predicted lap pace using Lap Time model (fallback to Tyre Deg only if Lap Time unavailable)
     from race_state.models import ParticipantState
+    ego_curr_comp = str(getattr(ego, "compound", "MEDIUM") or "MEDIUM").upper()
+    fresh_comp = "MEDIUM" if ego_curr_comp == "HARD" else "HARD"
     synth_ego_fresh = ParticipantState(
         driver=ego.driver,
         team=team_ego,
         position=ego_pos,
-        compound="HARD",
+        compound=fresh_comp,
         tyre_life=0.0,
         stint=float((getattr(ego, "stint", 1) or 1) + 1),
         pit_count=int((getattr(ego, "pit_count", 0) or 0) + 1),
@@ -1223,24 +1262,32 @@ def _estimate_undercut_success(
     synth_state = copy.copy(state)
     synth_state.participants = {ego.driver: synth_ego_fresh, car_ahead.driver: car_ahead}
 
+    used_lap_time_model = False
     try:
-        fresh_pace = float(lap_time_adapter.predict_lap_time(synth_state, ego.driver)) if lap_time_adapter else 85.0
+        if lap_time_adapter is not None:
+            fresh_pace = float(lap_time_adapter.predict_lap_time(synth_state, ego.driver))
+            old_pace = float(lap_time_adapter.predict_lap_time(state, car_ahead.driver))
+            used_lap_time_model = True
+        else:
+            fresh_pace = 85.0
+            old_pace = float(car_ahead.last_lap_time_seconds or 86.5)
     except Exception:
         fresh_pace = 85.0
-
-    try:
-        old_pace = float(lap_time_adapter.predict_lap_time(state, car_ahead.driver)) if lap_time_adapter else 86.5
-    except Exception:
         old_pace = float(car_ahead.last_lap_time_seconds or 86.5)
 
-    try:
-        if tyre_deg_adapter is not None:
+    # Avoid double-counting tyre degradation when LapTimeAdapter already modeled TyreLife
+    if not used_lap_time_model and tyre_deg_adapter is not None:
+        try:
             deg_penalty = float(tyre_deg_adapter.predict_degradation(state, car_ahead.driver) or 0.0)
             old_pace += deg_penalty
-    except Exception:
-        pass
+        except Exception:
+            pass
 
     pace_advantage = max(0.0, old_pace - fresh_pace)
+    cond_now = getattr(state, "current_conditions", None)
+    is_sc_now = 1 if (cond_now and getattr(cond_now, "has_safety_car", False)) else 0
+    is_vsc_now = 1 if (cond_now and getattr(cond_now, "has_vsc", False)) else 0
+    is_rain_now = 1.0 if (cond_now and getattr(cond_now, "rainfall", False)) else 0.0
 
     # Opponent model prediction on rival pitting
     p_opp_pit = 0.5
@@ -1260,14 +1307,14 @@ def _estimate_undercut_success(
                 "rolling_3_lap_avg": float(car_ahead.last_lap_time_seconds or 85.0),
                 "predicted_lap_time": float(old_pace),
                 "predicted_degradation": 0.5,
-                "is_safety_car": 0,
-                "is_vsc": 0,
+                "is_safety_car": is_sc_now,
+                "is_vsc": is_vsc_now,
                 "p_sc_h1": 0.02,
                 "p_vsc_h1": 0.01,
                 "p_sc_h3": 0.05,
-                "track_temp": float(getattr(state.current_conditions, "track_temp", 30.0) or 30.0),
-                "air_temp": float(getattr(state.current_conditions, "air_temp", 25.0) or 25.0),
-                "rainfall": 0.0,
+                "track_temp": float(getattr(cond_now, "track_temp", 30.0) or 30.0),
+                "air_temp": float(getattr(cond_now, "air_temp", 25.0) or 25.0),
+                "rainfall": is_rain_now,
                 "pit_loss_seconds": net_pit_loss,
                 "gap_ahead": 2.0,
                 "gap_behind": gap,

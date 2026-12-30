@@ -22,6 +22,45 @@ DATA_DIR = ROOT / "data_fastf1_v1" / "laps"
 _DRY_RACES_CACHE: list[dict[str, Any]] | None = None
 _RACES_CACHE_LOCK = threading.Lock()
 WET_COMPOUNDS = {"INTERMEDIATE", "WET", "WETS", "INTERMEDIATES"}
+ALLOWED_DRY_COMPOUNDS = {"SOFT", "MEDIUM", "HARD"}
+LEGACY_DRY_COMPOUNDS = {"SUPERSOFT", "ULTRASOFT", "HYPERSOFT", "SUPERHARD"}
+ALLOWED_OVERRIDE_ACTIONS = {"pit_next_lap", "pit_this_lap", "stay_out", "adopt_strategy", "clear"}
+ALLOWED_PROFILES = {"balanced", "aggressive", "conservative", "defensive", "opportunistic"}
+
+
+def _resolve_race_csv_path(race_file: str) -> Path:
+    """Resolve race_file strictly within DATA_DIR and require a .csv file."""
+    raw = str(race_file or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="race_file cannot be empty")
+    if Path(raw).is_absolute():
+        raise HTTPException(status_code=400, detail="Absolute race_file paths are not allowed")
+
+    data_root = DATA_DIR.resolve()
+    candidate = (data_root / raw).resolve()
+    try:
+        candidate.relative_to(data_root)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid race_file path")
+
+    if candidate.suffix.lower() != ".csv":
+        raise HTTPException(status_code=400, detail="race_file must point to a .csv file")
+
+    if not candidate.exists():
+        # Safe filename-only fallback restricted inside DATA_DIR
+        safe_name = Path(raw).name
+        matches = [m.resolve() for m in data_root.rglob(safe_name) if m.is_file() and m.suffix.lower() == ".csv"]
+        if matches:
+            candidate = matches[0]
+        else:
+            raise HTTPException(status_code=404, detail=f"Race file '{race_file}' not found")
+
+    try:
+        candidate.relative_to(data_root)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid race_file path")
+
+    return candidate
 
 
 @router.get("/available")
@@ -65,6 +104,8 @@ def get_available_races() -> list[dict[str, Any]]:
                     compounds = set(df_meta["Compound"].dropna().astype(str).str.upper().unique())
                     if any(c in compounds for c in WET_COMPOUNDS):
                         continue
+                    if any(c in compounds for c in LEGACY_DRY_COMPOUNDS):
+                        continue
                 if "Rainfall" in df_meta.columns:
                     if (df_meta["Rainfall"] == True).sum() >= 2:
                         continue
@@ -98,23 +139,37 @@ def setup_race(req: SetupRequest) -> SetupResponse:
     Initialises a race session with the selected CSV, driver, profile, and rollouts.
     """
     session = get_session()
-    csv_path = DATA_DIR / req.race_file
-    if not csv_path.exists():
-        # Try finding anywhere under DATA_DIR if path was passed simply
-        matches = list(DATA_DIR.rglob(Path(req.race_file).name))
-        if matches:
-            csv_path = matches[0]
-        else:
-            raise HTTPException(status_code=404, detail=f"Race file '{req.race_file}' not found")
+    if session.eval_lock.locked():
+        raise HTTPException(status_code=409, detail="Lap evaluation already in progress")
+
+    csv_path = _resolve_race_csv_path(req.race_file)
+    profile_norm = str(req.profile or "balanced").strip().lower()
+    if profile_norm not in ALLOWED_PROFILES:
+        raise HTTPException(status_code=400, detail=f"Invalid risk profile '{req.profile}'")
 
     try:
         df = pd.read_csv(csv_path)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to read CSV: {e}")
 
-    session.race_file = req.race_file
-    session.driver = req.driver
-    session.profile = req.profile
+    driver_norm = str(req.driver or "").strip().upper()
+    if not driver_norm:
+        raise HTTPException(status_code=400, detail="driver cannot be empty")
+    if "Driver" in df.columns:
+        available_drivers = {
+            str(d).strip().upper()
+            for d in df["Driver"].dropna().unique()
+            if str(d).strip() != ""
+        }
+        if available_drivers and driver_norm not in available_drivers:
+            raise HTTPException(status_code=400, detail=f"Driver '{req.driver}' not found in selected race")
+
+    data_root = DATA_DIR.resolve()
+    rel_file = str(csv_path.relative_to(data_root)).replace("\\", "/")
+
+    session.race_file = rel_file
+    session.driver = driver_norm
+    session.profile = profile_norm
     session.rollouts = req.rollouts
     session.horizon_laps = req.horizon_laps
     session.df_laps = df
@@ -136,7 +191,7 @@ def setup_race(req: SetupRequest) -> SetupResponse:
     gp_name = csv_path.stem.replace("_", " ")
     return SetupResponse(
         ok=True,
-        driver=req.driver,
+        driver=driver_norm,
         total_laps=session.total_laps,
         race_name=gp_name,
     )
@@ -222,6 +277,9 @@ async def set_override(req: OverrideRequest) -> dict[str, Any]:
     if not session.is_initialised():
         raise HTTPException(status_code=400, detail="Race session is not initialised")
 
+    if req.action not in ALLOWED_OVERRIDE_ACTIONS:
+        raise HTTPException(status_code=400, detail=f"Invalid override action '{req.action}'")
+
     if req.action == "clear":
         session.active_override = None
         session.adopted_strategy_id = None
@@ -233,6 +291,8 @@ async def set_override(req: OverrideRequest) -> dict[str, Any]:
         return {"status": "cleared", "active_override": None, "adopted_strategy_id": None}
 
     if req.action == "adopt_strategy":
+        if not req.strategy_id:
+            raise HTTPException(status_code=400, detail="strategy_id is required for adopt_strategy")
         session.adopted_strategy_id = req.strategy_id
         await session.send({
             "event": "override_updated",
@@ -241,10 +301,27 @@ async def set_override(req: OverrideRequest) -> dict[str, Any]:
         })
         return {"status": "adopted", "strategy_id": req.strategy_id}
 
-    target_lap = session.current_lap if req.action == "pit_this_lap" else session.current_lap + 1
+    if req.target_lap is not None:
+        if req.target_lap < session.current_lap or (session.total_laps > 0 and req.target_lap > session.total_laps):
+            raise HTTPException(
+                status_code=400,
+                detail=f"target_lap must be between {session.current_lap} and {session.total_laps}",
+            )
+        target_lap = req.target_lap
+    else:
+        target_lap = session.current_lap if req.action == "pit_this_lap" else session.current_lap + 1
+
+    if req.action == "stay_out":
+        override_compound: str | None = None
+    else:
+        comp = (req.compound or "MEDIUM").strip().upper()
+        if comp not in ALLOWED_DRY_COMPOUNDS:
+            raise HTTPException(status_code=400, detail=f"Invalid compound '{req.compound}'")
+        override_compound = comp
+
     override_data = {
         "action": req.action,
-        "compound": (req.compound or "MEDIUM").upper(),
+        "compound": override_compound,
         "target_lap": target_lap,
     }
     session.active_override = override_data
@@ -259,6 +336,9 @@ async def set_override(req: OverrideRequest) -> dict[str, Any]:
 @router.post("/reset")
 def reset() -> dict[str, bool]:
     """Resets the current race session."""
+    session = get_session()
+    if session.eval_lock.locked():
+        raise HTTPException(status_code=409, detail="Lap evaluation already in progress")
     reset_session()
     reset_pipeline_state()
     return {"ok": True}

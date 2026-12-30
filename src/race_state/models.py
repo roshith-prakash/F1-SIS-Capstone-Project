@@ -61,8 +61,8 @@ def parse_lap_number(value: Any) -> Optional[int]:
     if value is None or value == "":
         return None
     if isinstance(value, (int, float)):
-        if isinstance(value, float) and not value.is_integer():
-            return int(value)
+        if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+            return None
         return int(value)
     text = str(value).strip()
     if text == "":
@@ -71,8 +71,8 @@ def parse_lap_number(value: Any) -> Optional[int]:
         numeric = float(text)
     except ValueError:
         return None
-    if numeric.is_integer():
-        return int(numeric)
+    if math.isnan(numeric) or math.isinf(numeric):
+        return None
     return int(numeric)
 
 

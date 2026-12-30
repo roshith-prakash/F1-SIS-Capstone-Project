@@ -107,12 +107,12 @@ class RaceScenarioSimulator:
         self.pitstop_adapter = pitstop_adapter
 
         # Dynamic Team Pace Tracker
+        # Note: LapTimeAdapter's own pace_tracker uses zero priors because its XGBoost
+        # trees already include Team_encoded. Since this simulator builds pace from the
+        # team-agnostic scalar circuit_base, keep a dedicated tracker with real priors
+        # unless one is explicitly injected.
         if pace_tracker is not None:
             self.pace_tracker = pace_tracker
-        elif lap_time_adapter is not None and getattr(lap_time_adapter, "pace_tracker", None) is not None:
-            self.pace_tracker = lap_time_adapter.pace_tracker
-        elif tyre_deg_adapter is not None and getattr(tyre_deg_adapter, "pace_tracker", None) is not None:
-            self.pace_tracker = tyre_deg_adapter.pace_tracker
         else:
             try:
                 from lap_time.pace_tracker import DynamicTeamPaceTracker
@@ -1032,7 +1032,9 @@ class RaceScenarioSimulator:
                         car["tyre_age"] += self.config.vsc_tyre_wear_fraction
                     else:
                         car["tyre_age"] += 1.0
-                car["last_lap_time"] = lt
+                    # Keep clean racing pace in last_lap_time so pit-lane loss doesn't distort next-lap overtake delta
+                    car["last_lap_time"] = lt
+                car["_pitted_prev_lap"] = bool(is_pitting)
                 if d_code == ego_driver:
                     peak_wear_ratio = max(
                         peak_wear_ratio,
@@ -1047,6 +1049,7 @@ class RaceScenarioSimulator:
                 c_dict["position"] = rank_idx + 1
 
             # Check dirty air penalty, DRS train effect, and model-driven overtaking when cars are within 1.0s
+            time_deltas: dict[str, float] = {}
             for i in range(len(sorted_cars) - 1):
                 car_ahead = sorted_cars[i]
                 car_behind = sorted_cars[i + 1]
@@ -1059,7 +1062,7 @@ class RaceScenarioSimulator:
                     gap_ahead_to_lead = car_ahead["cumulative_race_time"] - car_lead["cumulative_race_time"]
                 is_drs_train = bool(gap < 1.0 and gap_ahead_to_lead < 1.0)
 
-                if gap < 1.0 and not is_sc:
+                if gap < 1.0 and not is_sc and not is_vsc:
                     p_overtake = self._get_overtake_probability(
                         car_ahead=car_ahead,
                         car_behind=car_behind,
@@ -1071,9 +1074,12 @@ class RaceScenarioSimulator:
                         gap_ahead_to_lead=gap_ahead_to_lead,
                     )
                     if py_random.random() < p_overtake:
-                        # Successful overtake: swap times slightly to reflect pass
-                        car_behind["cumulative_race_time"] = car_ahead["cumulative_race_time"] - 0.1
-                        car_ahead["cumulative_race_time"] += 0.2
+                        # Defer time adjustments until after the snapshot loop to avoid stale gap comparisons
+                        target_behind_time = car_ahead["cumulative_race_time"] - 0.1
+                        b_code = car_behind["driver"]
+                        a_code = car_ahead["driver"]
+                        time_deltas[b_code] = time_deltas.get(b_code, 0.0) + (target_behind_time - car_behind["cumulative_race_time"])
+                        time_deltas[a_code] = time_deltas.get(a_code, 0.0) + 0.2
                     else:
                         # Trailing car is stuck in dirty air; receives wake penalty
                         dirty_air = self._get_dirty_air_penalty(
@@ -1082,7 +1088,8 @@ class RaceScenarioSimulator:
                             state=state,
                             is_drs_train=is_drs_train,
                         )
-                        car_behind["cumulative_race_time"] += dirty_air
+                        b_code = car_behind["driver"]
+                        time_deltas[b_code] = time_deltas.get(b_code, 0.0) + dirty_air
 
                         # Trailing in turbulent dirty air accelerates front tyre thermal degradation
                         if self.overtake_adapter is not None and hasattr(self.overtake_adapter, "predict_tyre_wake_multiplier"):
@@ -1095,6 +1102,9 @@ class RaceScenarioSimulator:
                             car_behind["tyre_age"] += 0.30
                         else:
                             car_behind["tyre_age"] += 0.15
+
+            for d_code, delta_t in time_deltas.items():
+                cars[d_code]["cumulative_race_time"] += delta_t
 
         # Re-sort final positions at horizon end
         final_sorted = sorted(cars.values(), key=lambda c: c["cumulative_race_time"])
@@ -1231,6 +1241,11 @@ class RaceScenarioSimulator:
             final_ego_pos = projected_sorted.index(ego_driver) + 1
             final_ego_time = terminal_scores[ego_driver]
         else:
+            if self.config.enforce_f1_two_compound_rule and int(cars[ego_driver].get("pit_count", 0)) == 0:
+                cars[ego_driver]["cumulative_race_time"] += 30.0
+                final_sorted = sorted(cars.values(), key=lambda c: c["cumulative_race_time"])
+                for rank_idx, c_dict in enumerate(final_sorted):
+                    c_dict["position"] = rank_idx + 1
             final_ego_pos = cars[ego_driver]["position"]
             final_ego_time = cars[ego_driver]["cumulative_race_time"]
 
@@ -1298,13 +1313,17 @@ class RaceScenarioSimulator:
         total_laps = state.total_laps_expected or 57
         sc_hazard_prob = self._get_sc_hazard_prob(state, current_lap)
 
-        # Update dynamic team pace tracker cleanly (prefer LapTimeAdapter residual predictions)
+        # Update dynamic team pace tracker cleanly
         if self.lap_time_adapter is not None and getattr(self.lap_time_adapter, "auto_calibrate", False):
             try:
                 self.lap_time_adapter.calibrate_from_state(state)
             except Exception:
                 pass
-        elif self.pace_tracker is not None and hasattr(self.pace_tracker, "update_from_race_state"):
+        if (
+            self.pace_tracker is not None
+            and (self.lap_time_adapter is None or self.pace_tracker is not getattr(self.lap_time_adapter, "pace_tracker", None))
+            and hasattr(self.pace_tracker, "update_from_race_state")
+        ):
             self.pace_tracker.update_from_race_state(state, circuit_base=circuit_base)
 
         self._ensure_max_age_cache()

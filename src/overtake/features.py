@@ -259,6 +259,10 @@ def compute_overtake_features(
 ) -> dict[str, float]:
     """
     Construct the full feature dictionary (Model C) from live or replay battle state.
+
+    Note: ``gap_ahead_to_lead`` and ``is_drs_train`` are accepted for caller
+    compatibility; empirical DRS-train probability dampening is applied
+    downstream in ``OvertakeAdapter.predict_overtake_probability``.
     """
     canon_circuit = resolve_circuit_name(circuit)
     c_props = CIRCUIT_PROPERTIES.get(canon_circuit, {"drs_zones": 2, "pit_straight_length_m": 900.0})

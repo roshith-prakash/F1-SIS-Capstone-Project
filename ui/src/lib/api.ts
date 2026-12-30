@@ -1,5 +1,15 @@
 import { API_BASE_URL } from "./constants";
-import type { RaceAvailableItem, SetupRequest, SetupResponse, SandboxResult, HistoryLap } from "@/types/race";
+import type {
+  RaceAvailableItem,
+  SetupRequest,
+  SetupResponse,
+  SandboxResult,
+  HistoryLap,
+  LapCompletePayload,
+  OverrideResponse,
+} from "@/types/race";
+
+export type AdvanceLapResponse = LapCompletePayload | { status: "complete"; lap: number };
 
 export async function fetchAvailableRaces(): Promise<RaceAvailableItem[]> {
   const res = await fetch(`${API_BASE_URL}/api/race/available`);
@@ -22,7 +32,7 @@ export async function setupRaceSession(req: SetupRequest): Promise<SetupResponse
   return res.json();
 }
 
-export async function advanceRaceLap(): Promise<any> {
+export async function advanceRaceLap(): Promise<AdvanceLapResponse> {
   const res = await fetch(`${API_BASE_URL}/api/race/advance`, {
     method: "POST",
   });
@@ -61,12 +71,13 @@ export async function simulateSandboxScenario(
 export async function setRaceOverride(
   action: string,
   compound?: string,
-  strategy_id?: string
-): Promise<any> {
+  strategy_id?: string,
+  target_lap?: number
+): Promise<OverrideResponse> {
   const res = await fetch(`${API_BASE_URL}/api/race/override`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, compound, strategy_id }),
+    body: JSON.stringify({ action, compound, strategy_id, target_lap }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
@@ -76,5 +87,9 @@ export async function setRaceOverride(
 }
 
 export async function resetRaceSession(): Promise<void> {
-  await fetch(`${API_BASE_URL}/api/race/reset`, { method: "POST" });
+  const res = await fetch(`${API_BASE_URL}/api/race/reset`, { method: "POST" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || `Failed to reset session: ${res.statusText}`);
+  }
 }

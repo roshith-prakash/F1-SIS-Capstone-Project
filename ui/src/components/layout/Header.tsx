@@ -28,7 +28,6 @@ export function Header() {
 
   React.useEffect(() => {
     if (!isCalculating || !calculationStartTime) {
-      setElapsedSec(0);
       return;
     }
     const timer = setInterval(() => {
@@ -36,6 +35,8 @@ export function Header() {
     }, 80);
     return () => clearInterval(timer);
   }, [isCalculating, calculationStartTime]);
+
+  const displayElapsedSec = isCalculating && calculationStartTime ? elapsedSec : 0;
 
   const cond = lapData?.conditions;
   let trackType: "track_green" | "track_sc" | "track_vsc" | "track_red" = "track_green";
@@ -142,7 +143,7 @@ export function Header() {
         >
           {isCalculating && !isBatchActive ? (
             <span className="font-mono">
-              Lap {currentLap} · {elapsedSec.toFixed(1)}s
+              Lap {currentLap} · {displayElapsedSec.toFixed(1)}s
             </span>
           ) : isRaceComplete ? (
             <span>Finished</span>

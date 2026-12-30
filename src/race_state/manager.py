@@ -197,16 +197,20 @@ class RaceStateManager:
         participant.fresh_tyre = safe_bool(row.get("FreshTyre"))
         participant.is_pit_in_lap = safe_float(row.get("PitInTimeSeconds")) is not None
         participant.is_pit_out_lap = safe_float(row.get("PitOutTimeSeconds")) is not None
-        if participant.is_pit_in_lap or participant.is_pit_out_lap:
+        if participant.is_pit_in_lap:
             if participant.last_pit_lap != lap_number:
                 participant.pit_count += 1
                 participant.last_pit_lap = lap_number
+        elif participant.is_pit_out_lap:
+            # Avoid double-counting pit-out lap immediately following a pit-in lap
+            if participant.last_pit_lap != lap_number and participant.last_pit_lap != lap_number - 1:
+                participant.pit_count += 1
+            participant.last_pit_lap = lap_number
         participant.laps_since_last_pit = (
             0 if participant.last_pit_lap == lap_number else (lap_number - (participant.last_pit_lap or lap_number))
         )
         participant.gap_to_leader_seconds = safe_float(row.get("GapToLeaderSeconds"))
         participant.interval_to_position_ahead_seconds = safe_float(row.get("IntervalToPositionAheadSeconds"))
-        participant.gap_behind_seconds = participant.interval_to_position_ahead_seconds
         participant.sector_1_time_seconds = safe_float(row.get("Sector1TimeSeconds"))
         participant.sector_2_time_seconds = safe_float(row.get("Sector2TimeSeconds"))
         participant.sector_3_time_seconds = safe_float(row.get("Sector3TimeSeconds"))
