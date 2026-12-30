@@ -48,50 +48,55 @@ class OpponentModel:
         self._fast_cal_folds: list[tuple[Any, tuple[int, int] | None, np.ndarray, np.ndarray]] | None = None
         self._fast_booster: tuple[Any, tuple[int, int] | None] | None = None
 
-    def _predict_single_proba(self, feat_dict: dict[str, Any]) -> float:
-        """Predict raw/calibrated P(PIT) from a single feature dict via fast XGBoost inplace inference."""
+    def _ensure_fast_predictor(self) -> None:
+        """Cache XGBoost booster handles and isotonic calibrator thresholds for fast inference."""
         owner = (self.calibrator, self.classifier)
-        if owner != self._fast_owner:
-            self._fast_owner = owner
-            self._fast_cal_folds = None
-            self._fast_booster = None
-            if self.calibrator is not None and hasattr(self.calibrator, "calibrated_classifiers_"):
-                folds: list[tuple[Any, tuple[int, int] | None, np.ndarray, np.ndarray]] = []
-                ok = True
-                for cc in getattr(self.calibrator, "calibrated_classifiers_", []):
-                    est = getattr(cc, "estimator", None)
-                    while hasattr(est, "estimator") and not isinstance(est, xgb.XGBModel):
-                        est = est.estimator
-                    cals = getattr(cc, "calibrators", None)
-                    if (
-                        isinstance(est, xgb.XGBModel)
-                        and cals
-                        and hasattr(cals[0], "X_thresholds_")
-                        and hasattr(cals[0], "y_thresholds_")
-                    ):
-                        try:
-                            b = est.get_booster()
-                            b.set_param({"nthread": 1})
-                            best_it = getattr(est, "best_iteration", None)
-                            it = (0, int(best_it) + 1) if best_it is not None else None
-                            folds.append((b, it, cals[0].X_thresholds_, cals[0].y_thresholds_))
-                        except Exception:
-                            ok = False
-                            break
-                    else:
+        if owner == self._fast_owner:
+            return
+        self._fast_owner = owner
+        self._fast_cal_folds = None
+        self._fast_booster = None
+        if self.calibrator is not None and hasattr(self.calibrator, "calibrated_classifiers_"):
+            folds: list[tuple[Any, tuple[int, int] | None, np.ndarray, np.ndarray]] = []
+            ok = True
+            for cc in getattr(self.calibrator, "calibrated_classifiers_", []):
+                est = getattr(cc, "estimator", None)
+                while hasattr(est, "estimator") and not isinstance(est, xgb.XGBModel):
+                    est = est.estimator
+                cals = getattr(cc, "calibrators", None)
+                if (
+                    isinstance(est, xgb.XGBModel)
+                    and cals
+                    and hasattr(cals[0], "X_thresholds_")
+                    and hasattr(cals[0], "y_thresholds_")
+                ):
+                    try:
+                        b = est.get_booster()
+                        b.set_param({"nthread": 1})
+                        best_it = getattr(est, "best_iteration", None)
+                        it = (0, int(best_it) + 1) if best_it is not None else None
+                        folds.append((b, it, cals[0].X_thresholds_, cals[0].y_thresholds_))
+                    except Exception:
                         ok = False
                         break
-                if ok and folds:
-                    self._fast_cal_folds = folds
-            elif self.calibrator is None and isinstance(self.classifier, xgb.XGBModel):
-                try:
-                    b = self.classifier.get_booster()
-                    b.set_param({"nthread": 1})
-                    best_it = getattr(self.classifier, "best_iteration", None)
-                    it = (0, int(best_it) + 1) if best_it is not None else None
-                    self._fast_booster = (b, it)
-                except Exception:
-                    self._fast_booster = None
+                else:
+                    ok = False
+                    break
+            if ok and folds:
+                self._fast_cal_folds = folds
+        elif self.calibrator is None and isinstance(self.classifier, xgb.XGBModel):
+            try:
+                b = self.classifier.get_booster()
+                b.set_param({"nthread": 1})
+                best_it = getattr(self.classifier, "best_iteration", None)
+                it = (0, int(best_it) + 1) if best_it is not None else None
+                self._fast_booster = (b, it)
+            except Exception:
+                self._fast_booster = None
+
+    def _predict_single_proba(self, feat_dict: dict[str, Any]) -> float:
+        """Predict raw/calibrated P(PIT) from a single feature dict via fast XGBoost inplace inference."""
+        self._ensure_fast_predictor()
 
         if self._fast_cal_folds is not None:
             arr = np.asarray(
@@ -168,27 +173,10 @@ class OpponentModel:
             enable_bayesian=enable_bayesian,
         )
 
-    def predict(self, opponent_state: dict[str, Any] | OpponentStateVector) -> dict[str, Any]:
-        """
-        Compute calibrated P(PIT), P(STAY), pace, degradation, and confidence.
-
-        Parameters
-        ----------
-        opponent_state : dict or OpponentStateVector
-            Full state representation for one opponent at lap t.
-
-        Returns
-        -------
-        dict
-            {
-                "p_pit": float,
-                "p_stay": float,
-                "predicted_pace": float,
-                "predicted_degradation": float,
-                "confidence": float,
-            }
-        """
-        # Convert state vector if dataclass, object with to_dict, or dict
+    def _prepare_state_and_features(
+        self, opponent_state: dict[str, Any] | OpponentStateVector
+    ) -> tuple[dict[str, Any], dict[str, float]]:
+        """Normalize an opponent state dict/vector and derive missing engineered features."""
         if hasattr(opponent_state, "to_dict"):
             state_dict = opponent_state.to_dict()
             if hasattr(opponent_state, "to_feature_dict"):
@@ -197,13 +185,11 @@ class OpponentModel:
                 feat_dict = {col: float(state_dict.get(col, 0.0)) for col in self.feature_names}
         elif isinstance(opponent_state, dict):
             state_dict = dict(opponent_state)
-            # One-hot encode compound if missing
             comp = str(state_dict.get("tyre_compound", "MEDIUM")).strip().upper()
             state_dict["compound_SOFT"] = 1.0 if comp == "SOFT" else 0.0
             state_dict["compound_MEDIUM"] = 1.0 if comp == "MEDIUM" else 0.0
             state_dict["compound_HARD"] = 1.0 if comp == "HARD" else 0.0
 
-            # Ensure reasonable pace if missing
             pred_lt = float(state_dict.get("predicted_lap_time", 90.0))
             if "last_lap_time" not in state_dict or float(state_dict.get("last_lap_time", 0.0)) <= 0.0:
                 state_dict["last_lap_time"] = pred_lt
@@ -212,7 +198,6 @@ class OpponentModel:
             if "tyre_age_squared" not in state_dict:
                 state_dict["tyre_age_squared"] = float(state_dict.get("tyre_age", 0) ** 2)
 
-            # If derived strategic features missing, compute them
             if "cost_of_staying" not in state_dict:
                 from .features import compute_derived_features
                 derived = compute_derived_features(
@@ -241,11 +226,10 @@ class OpponentModel:
             except Exception:
                 state_dict = {}
                 feat_dict = {col: 0.0 for col in self.feature_names}
+        return state_dict, feat_dict
 
-        # Model Inference
-        p_ml = self._predict_single_proba(feat_dict)
-
-        # Bayesian Online Updating Layer (Online Evidence: pace residual anomaly & stint extension)
+    def _build_prediction_result(self, state_dict: dict[str, Any], p_ml: float) -> dict[str, Any]:
+        """Apply optional Bayesian online update and assemble full prediction dictionary."""
         if self.enable_bayesian and self.bayesian_updater is not None:
             tyre_age = state_dict.get("tyre_age", 0)
             compound = state_dict.get("tyre_compound", "MEDIUM")
@@ -265,19 +249,12 @@ class OpponentModel:
 
         p_pit = max(1e-4, min(1.0 - 1e-4, p_pit))
         p_stay = 1.0 - p_pit
-
-        # Certainty / Confidence: 1 when p_pit is near 0 or 1, 0 when 0.5
         confidence = float(1.0 - abs(p_pit - 0.5) * 2.0)
 
         predicted_pace = float(state_dict.get("predicted_lap_time", 90.0))
         predicted_deg = float(state_dict.get("predicted_degradation", 0.0))
-
-        # Multi-horizon pit probabilities using survival hazard formulation:
-        # P(pit within n laps) = 1 - (1 - h_t)^n (derived constant-hazard approximation)
         p_pit_3 = float(1.0 - (1.0 - p_pit) ** 3)
         p_pit_5 = float(1.0 - (1.0 - p_pit) ** 5)
-
-        # Operational alert levels (derived on validation: LOW < 0.05, MED 0.05-0.15, HIGH >= 0.15)
         alert_level = "LOW" if p_pit < 0.05 else ("MEDIUM" if p_pit < 0.15 else "HIGH")
 
         return {
@@ -303,6 +280,30 @@ class OpponentModel:
             "confidence": confidence,
         }
 
+    def predict(self, opponent_state: dict[str, Any] | OpponentStateVector) -> dict[str, Any]:
+        """
+        Compute calibrated P(PIT), P(STAY), pace, degradation, and confidence.
+
+        Parameters
+        ----------
+        opponent_state : dict or OpponentStateVector
+            Full state representation for one opponent at lap t.
+
+        Returns
+        -------
+        dict
+            {
+                "p_pit": float,
+                "p_stay": float,
+                "predicted_pace": float,
+                "predicted_degradation": float,
+                "confidence": float,
+            }
+        """
+        state_dict, feat_dict = self._prepare_state_and_features(opponent_state)
+        p_ml = self._predict_single_proba(feat_dict)
+        return self._build_prediction_result(state_dict, p_ml)
+
     def predict_opponent(
         self,
         state: Any,
@@ -324,4 +325,39 @@ class OpponentModel:
 
     def predict_batch(self, states: list[dict[str, Any] | OpponentStateVector]) -> list[dict[str, Any]]:
         """Vectorized batch prediction for Monte Carlo rollout efficiency."""
-        return [self.predict(s) for s in states]
+        if not states:
+            return []
+        self._ensure_fast_predictor()
+        if self._fast_cal_folds is None and self._fast_booster is None:
+            return [self.predict(s) for s in states]
+
+        prepared = [self._prepare_state_and_features(s) for s in states]
+        arr = np.asarray(
+            [
+                [0.0 if (v := fd.get(c, 0.0)) is None else float(v) for c in self.feature_names]
+                for _, fd in prepared
+            ],
+            dtype=np.float32,
+        )
+        np.nan_to_num(arr, copy=False, nan=0.0)
+
+        if self._fast_cal_folds is not None:
+            p_acc = np.zeros(len(states), dtype=np.float64)
+            for b, it, x_t, y_t in self._fast_cal_folds:
+                raws = np.asarray(
+                    b.inplace_predict(arr, iteration_range=it) if it is not None else b.inplace_predict(arr),
+                    dtype=np.float64,
+                )
+                p_acc += np.interp(raws, x_t, y_t)
+            p_mls = p_acc / len(self._fast_cal_folds)
+        else:
+            b, it = self._fast_booster  # type: ignore[misc]
+            p_mls = np.asarray(
+                b.inplace_predict(arr, iteration_range=it) if it is not None else b.inplace_predict(arr),
+                dtype=np.float64,
+            )
+
+        return [
+            self._build_prediction_result(sd, float(p_mls[i]))
+            for i, (sd, _) in enumerate(prepared)
+        ]

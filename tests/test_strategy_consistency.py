@@ -164,3 +164,70 @@ def test_lap_by_lap_plan_stability_on_british_gp():
     assert not results[0]["recommendation"]["changed_from_last_lap"]
     assert all(r["recommendation"]["action"] == "STAY_OUT" for r in results)
     assert all(r["recommendation"]["confidence"] >= 0.70 for r in results[2:])
+
+
+def test_opponent_predict_opponent_handles_racestate():
+    from opponent_model.model import OpponentModel
+
+    opp = OpponentModel.load()
+    early_state = _make_state(curr_lap=3, tyre_life=3)
+    early_state.participants["VER"] = ParticipantState(
+        driver="VER",
+        team="Red Bull Racing",
+        position=1,
+        compound="MEDIUM",
+        tyre_life=3.0,
+        laps_since_last_pit=3,
+        stint=1,
+        pit_count=0,
+        is_active=True,
+        last_lap_time_seconds=83.2,
+    )
+    late_state = _make_state(curr_lap=20, tyre_life=20)
+    late_state.participants["VER"] = ParticipantState(
+        driver="VER",
+        team="Red Bull Racing",
+        position=1,
+        compound="MEDIUM",
+        tyre_life=20.0,
+        laps_since_last_pit=20,
+        stint=1,
+        pit_count=0,
+        is_active=True,
+        last_lap_time_seconds=84.4,
+    )
+
+    early_res = opp.predict_opponent(early_state, opponent_driver="VER", ego_driver="LEC")
+    late_res = opp.predict_opponent(late_state, opponent_driver="VER", ego_driver="LEC")
+
+    assert early_res["lap"] == 3
+    assert late_res["lap"] == 20
+    assert late_res["opponent_physical_state"]["tyre_age"] == 20
+    assert late_res["p_pit_next"] > early_res["p_pit_next"]
+
+
+def test_sc_risk_priors_differentiate_circuits_and_chaos():
+    import joblib
+    from sc_risk.adapter import SCRiskAdapter
+
+    sc_dir = ROOT / "models" / "SC Estimation"
+    sc_adapter = SCRiskAdapter(str(sc_dir / "sc_vsc_historical_prior.csv"))
+
+    monza = _make_state(curr_lap=15, tyre_life=15)
+    monza.location = "Monza"
+    jeddah = _make_state(curr_lap=15, tyre_life=15)
+    jeddah.location = "Jeddah"
+
+    h_monza = sc_adapter.build_H_t(monza)
+    h_jeddah = sc_adapter.build_H_t(jeddah)
+    assert h_jeddah["logit_p_sc_hist"] > h_monza["logit_p_sc_hist"] > -10.0
+
+    feats = joblib.load(sc_dir / "sc_risk_logit_features_sc.joblib")
+    cal_h5 = joblib.load(sc_dir / "sc_xgb_cal_h5_sc.joblib")
+    p_monza = float(cal_h5.predict_proba(pd.DataFrame([h_monza], columns=feats))[0, 1])
+    p_jeddah = float(cal_h5.predict_proba(pd.DataFrame([h_jeddah], columns=feats))[0, 1])
+    assert p_jeddah > p_monza
+
+    h_chaos = dict(h_monza, yellow_last3=2.0, recent_retirements=2.0, sector_anomaly_score=0.06)
+    p_chaos = float(cal_h5.predict_proba(pd.DataFrame([h_chaos], columns=feats))[0, 1])
+    assert p_chaos > p_monza

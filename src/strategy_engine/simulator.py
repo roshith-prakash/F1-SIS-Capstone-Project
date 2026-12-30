@@ -140,8 +140,11 @@ class RaceScenarioSimulator:
 
         # Simulation memoization caches for model predictions across rollouts
         self._deg_cache: dict[tuple[Any, ...], float | None] = {}
-        self._opp_pit_cache: dict[tuple[str, str, int, int, bool, bool, int], float | None] = {}
+        self._opp_pit_cache: dict[tuple[str, str, int, int, bool, bool, bool], float | None] = {}
         self._overtake_cache: dict[tuple[Any, ...], float] = {}
+        self._team_offset_cache: dict[str, float] = {}
+        self._pit_loss_cache: dict[tuple[str, str], float] = {}
+        self._max_age_cache: dict[str, int] = {}
         self._opp_accepts_rng: bool | None = None
         self._opp_iface_checked: Any = None
 
@@ -149,10 +152,52 @@ class RaceScenarioSimulator:
         """Clear model inference memoization caches."""
         self._deg_cache.clear()
         self._opp_pit_cache.clear()
+        self._team_offset_cache.clear()
+        self._pit_loss_cache.clear()
+        self._max_age_cache.clear()
         if include_overtake:
             self._overtake_cache.clear()
             if self.overtake_adapter is not None and hasattr(self.overtake_adapter, "clear_cache"):
                 self.overtake_adapter.clear_cache()
+
+    def _get_cached_team_offset(self, team: Any) -> float:
+        """Return team pace offset with per-evaluation memoization."""
+        team_str = str(team or "Racing Team")
+        cached = self._team_offset_cache.get(team_str)
+        if cached is not None:
+            return cached
+        if self.pace_tracker is not None and hasattr(self.pace_tracker, "get_team_offset"):
+            val = float(self.pace_tracker.get_team_offset(team_str))
+        else:
+            low = team_str.lower()
+            val = (
+                -0.45 if any(t in low for t in ("mclaren", "red bull", "ferrari", "mercedes"))
+                else (0.40 if any(t in low for t in ("kick", "sauber", "haas", "williams")) else 0.0)
+            )
+        self._team_offset_cache[team_str] = val
+        return val
+
+    def _get_cached_pit_loss(self, state: RaceState | None, team: Any) -> float:
+        """Return circuit/team mean pit loss with memoization."""
+        if self.pitstop_adapter is None:
+            return float(self.config.pit_loss_green_seconds)
+        circuit_name = (state.location or state.grand_prix) if state is not None else None
+        key = (str(circuit_name or ""), str(team or ""))
+        cached = self._pit_loss_cache.get(key)
+        if cached is not None:
+            return cached
+        val = float(self.pitstop_adapter.predict_mean_duration(circuit=circuit_name, team=team))
+        self._pit_loss_cache[key] = val
+        return val
+
+    def _ensure_max_age_cache(self) -> dict[str, int]:
+        """Return mapping of compound -> max tyre age, built from active config."""
+        if not self._max_age_cache:
+            self._max_age_cache = {
+                c: self.config.get_max_tyre_age(c)
+                for c in ("SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET")
+            }
+        return self._max_age_cache
 
     # ------------------------------------------------------------------
     # Adapter Integration Helpers
@@ -335,6 +380,184 @@ class RaceScenarioSimulator:
             self._deg_cache[cache_key] = None
             return None
 
+    def _build_opp_state_dict(
+        self,
+        opp_compound: str,
+        opp_tyre_age: float,
+        opp_pit_count: int,
+        opp_pos: int,
+        opp_pace: float,
+        opp_gap_to_leader: float,
+        opp_cum_time: float,
+        opp_team: Any,
+        ego_pos: int,
+        ego_compound: str,
+        ego_tyre_age: float,
+        ego_pace: float,
+        ego_cum_time: float,
+        ego_recently_pitted: int,
+        state: RaceState | None,
+        sim_lap: int,
+        total_laps: int,
+        sc_prob: float,
+        is_sc: bool,
+        track_temp: float,
+        air_temp: float,
+        cond_sc: bool,
+        cond_vsc: bool,
+    ) -> dict[str, Any]:
+        """Construct OpponentModel feature dict for one (opponent, compound, age, lap) query."""
+        remaining = max(1, total_laps - sim_lap)
+        nominal_stint = {"SOFT": 18, "MEDIUM": 28, "HARD": 38}.get(opp_compound, 28)
+        deg_slope = self._compound_deg_rate.get(opp_compound, 0.045)
+        pred_deg = deg_slope * opp_tyre_age
+        ego_deg_slope = self._compound_deg_rate.get(ego_compound, 0.045)
+
+        return {
+            "lap_number": sim_lap,
+            "remaining_laps": remaining,
+            "race_progress_fraction": min(1.0, sim_lap / max(1, total_laps)),
+            "position": opp_pos,
+            "tyre_compound": opp_compound,
+            "tyre_age": opp_tyre_age,
+            "tyre_age_squared": opp_tyre_age * opp_tyre_age,
+            "laps_since_last_pit": opp_tyre_age,
+            "pit_count": opp_pit_count,
+            "last_lap_time": opp_pace,
+            "rolling_3_lap_avg": opp_pace,
+            "predicted_lap_time": opp_pace,
+            "predicted_degradation": pred_deg,
+            "predicted_lap_time_t1": opp_pace,
+            "predicted_degradation_t1": deg_slope * (opp_tyre_age + 1.0),
+            "is_safety_car": 1 if (is_sc or cond_sc) else 0,
+            "is_vsc": 1 if cond_vsc else 0,
+            "p_sc_h1": float(np.clip(sc_prob, 0.0, 1.0)),
+            "p_vsc_h1": float(np.clip(sc_prob * 0.5, 0.0, 1.0)),
+            "p_sc_h3": float(np.clip(1.0 - (1.0 - sc_prob) ** 3, 0.0, 1.0)),
+            "track_temp": track_temp,
+            "air_temp": air_temp,
+            "rainfall": 0.0,
+            "pit_loss_seconds": self._get_cached_pit_loss(state, opp_team),
+            "gap_ahead": max(0.0, opp_gap_to_leader - 2.0),
+            "gap_behind": 2.0,
+            "ego_position": ego_pos,
+            "gap_to_ego": abs(opp_cum_time - ego_cum_time),
+            "ego_tyre_age": ego_tyre_age,
+            "ego_predicted_pace": ego_pace,
+            "ego_predicted_deg": ego_deg_slope * ego_tyre_age,
+            "ego_recently_pitted": ego_recently_pitted,
+            "laps_past_nominal": max(0.0, opp_tyre_age - nominal_stint),
+            "tyre_life_fraction": min(1.0, opp_tyre_age / max(1, nominal_stint)),
+            "field_median_lap_time": opp_pace,
+        }
+
+    def _prewarm_opp_pit_cache(
+        self,
+        state: RaceState,
+        initial_cars: dict[str, dict[str, Any]],
+        ego_code: str,
+        tier1_drivers: list[str],
+        start_lap: int,
+        total_laps: int,
+        sc_prob: float,
+    ) -> None:
+        """Batch-precompute OpponentModel pit probabilities across tier-1 cars and race laps."""
+        if self.opponent_interface is None:
+            return
+        opp_model = getattr(self.opponent_interface, "opponent_model", None)
+        if opp_model is None or not hasattr(opp_model, "predict_batch"):
+            return
+
+        ego = initial_cars.get(ego_code, {})
+        ego_pos = int(ego.get("position", 5))
+        ego_comp = str(ego.get("compound", "MEDIUM"))
+        ego_age = float(ego.get("tyre_age", 5.0))
+        ego_pace = float(ego.get("last_lap_time", 85.0))
+        ego_cum = float(ego.get("cumulative_race_time", 0.0))
+
+        cond = getattr(state, "current_conditions", None)
+        track_temp = float(cond.track_temp) if cond and getattr(cond, "track_temp", None) is not None else 30.0
+        air_temp = float(cond.air_temp) if cond and getattr(cond, "air_temp", None) is not None else 25.0
+        cond_sc = bool(cond and getattr(cond, "has_safety_car", False))
+        cond_vsc = bool(cond and getattr(cond, "has_vsc", False))
+        sc_high = bool(sc_prob > 0.05)
+
+        start_lb = start_lap // 4
+        end_lb = total_laps // 4
+        dry_comps = ("SOFT", "MEDIUM", "HARD")
+
+        keys: list[tuple[str, str, int, int, bool, bool, bool]] = []
+        payloads: list[dict[str, Any]] = []
+
+        for opp_code in tier1_drivers:
+            if opp_code == ego_code or opp_code not in initial_cars:
+                continue
+            opp = initial_cars[opp_code]
+            init_comp = str(opp.get("compound", "MEDIUM"))
+            init_age = max(1, int(opp.get("tyre_age", 1)))
+            init_pits = int(opp.get("pit_count", 0))
+            opp_pos = int(opp.get("position", 5))
+            opp_pace = float(opp.get("last_lap_time", 85.0))
+            opp_gap_l = float(opp.get("gap_to_leader", 5.0))
+            opp_cum = float(opp.get("cumulative_race_time", 0.0))
+            opp_team = opp.get("team")
+
+            comp_candidates = (init_comp,) + tuple(c for c in dry_comps if c != init_comp)
+            for lb in range(start_lb, end_lb + 1):
+                rep_lap = max(start_lap, min(total_laps, lb * 4 + 2))
+                max_elapsed = max(0, rep_lap - start_lap) + 4
+                ego_pitted_opts = (False,) if lb == start_lb else (False, True)
+                for comp in comp_candidates:
+                    if comp == init_comp:
+                        age_lo, age_hi = init_age, min(42, init_age + max_elapsed)
+                    else:
+                        age_lo, age_hi = 1, min(42, max_elapsed)
+                    if age_hi < age_lo:
+                        continue
+                    for age in range(age_lo, age_hi + 1):
+                        for ego_pitted in ego_pitted_opts:
+                            ck = (opp_code, comp, age, lb, sc_high, False, ego_pitted)
+                            if ck in self._opp_pit_cache:
+                                continue
+                            keys.append(ck)
+                            payloads.append(
+                                self._build_opp_state_dict(
+                                    opp_compound=comp,
+                                    opp_tyre_age=float(age),
+                                    opp_pit_count=init_pits if comp == init_comp else max(1, init_pits + 1),
+                                    opp_pos=opp_pos,
+                                    opp_pace=opp_pace,
+                                    opp_gap_to_leader=opp_gap_l,
+                                    opp_cum_time=opp_cum,
+                                    opp_team=opp_team,
+                                    ego_pos=ego_pos,
+                                    ego_compound=ego_comp,
+                                    ego_tyre_age=ego_age,
+                                    ego_pace=ego_pace,
+                                    ego_cum_time=ego_cum,
+                                    ego_recently_pitted=1 if ego_pitted else 0,
+                                    state=state,
+                                    sim_lap=rep_lap,
+                                    total_laps=total_laps,
+                                    sc_prob=sc_prob,
+                                    is_sc=False,
+                                    track_temp=track_temp,
+                                    air_temp=air_temp,
+                                    cond_sc=cond_sc,
+                                    cond_vsc=cond_vsc,
+                                )
+                            )
+
+        if not payloads:
+            return
+        try:
+            preds = opp_model.predict_batch(payloads)
+            for ck, pred in zip(keys, preds):
+                p_pit = float(pred.get("p_pit", 0.05))
+                self._opp_pit_cache[ck] = max(1e-4, min(1.0 - 1e-4, p_pit))
+        except Exception:
+            pass
+
     def _get_opponent_pit_prob(
         self,
         opp: dict[str, Any],
@@ -360,95 +583,50 @@ class RaceScenarioSimulator:
         opp_model = getattr(self.opponent_interface, "opponent_model", None)
         if opp_model is None:
             return None
+        ego_pitted = bool(ego.get("pit_count", 0))
         cache_key = (
             str(opp.get("driver", "")),
             str(opp.get("compound", "MEDIUM")),
             int(opp.get("tyre_age", 1)),
-            sim_lap // 2,
+            sim_lap // 4,
             bool(sc_prob > 0.05),
             bool(is_sc),
-            int(ego.get("pit_count", 0)),
+            ego_pitted,
         )
         if cache_key in self._opp_pit_cache:
             return self._opp_pit_cache[cache_key]
         try:
-            remaining = max(1, total_laps - sim_lap)
-            compound = opp.get("compound", "MEDIUM")
-            tyre_age = float(opp.get("tyre_age", 1.0))
-            nominal_stint = {"SOFT": 18, "MEDIUM": 28, "HARD": 38}.get(compound, 28)
-            pred_deg = self._compound_deg_rate.get(compound, 0.045) * tyre_age
-            pred_pace = float(opp.get("last_lap_time", 85.0))
-
-            opp_state_dict: dict[str, Any] = {
-                # Race state
-                "lap_number": sim_lap,
-                "remaining_laps": remaining,
-                "race_progress_fraction": min(1.0, sim_lap / max(1, total_laps)),
-                "position": int(opp.get("position", 5)),
-                # Tyre state
-                "tyre_compound": compound,
-                "tyre_age": tyre_age,
-                "tyre_age_squared": tyre_age ** 2,
-                "laps_since_last_pit": tyre_age,
-                "pit_count": int(opp.get("pit_count", 0)),
-                # Lap time features
-                "last_lap_time": pred_pace,
-                "rolling_3_lap_avg": pred_pace,
-                "predicted_lap_time": pred_pace,
-                "predicted_degradation": pred_deg,
-                "predicted_lap_time_t1": pred_pace,
-                "predicted_degradation_t1": self._compound_deg_rate.get(compound, 0.045) * (tyre_age + 1),
-                # Safety car features
-                "is_safety_car": 1 if is_sc else 0,
-                "is_vsc": 0,
-                "p_sc_h1": float(np.clip(sc_prob, 0.0, 1.0)),
-                "p_vsc_h1": float(np.clip(sc_prob * 0.5, 0.0, 1.0)),
-                "p_sc_h3": float(np.clip(1.0 - (1.0 - sc_prob) ** 3, 0.0, 1.0)),
-                # Weather (dry default; RaceState conditions override if available)
-                "track_temp": 30.0,
-                "air_temp": 25.0,
-                "rainfall": 0.0,
-                "pit_loss_seconds": (
-                    self.pitstop_adapter.predict_mean_duration(
-                        circuit=(state.location or state.grand_prix) if state is not None else None,
-                        team=opp.get("team"),
-                    )
-                    if self.pitstop_adapter is not None
-                    else self.config.pit_loss_green_seconds
-                ),
-                # Gap context (approximate from accumulated race time delta)
-                "gap_ahead": max(0.0, float(opp.get("gap_to_leader", 5.0)) - 2.0),
-                "gap_behind": 2.0,
-                # Ego reference state
-                "ego_position": int(ego.get("position", 5)),
-                "gap_to_ego": abs(
-                    float(opp.get("cumulative_race_time", 0.0)) -
-                    float(ego.get("cumulative_race_time", 0.0))
-                ),
-                "ego_tyre_age": float(ego.get("tyre_age", 5.0)),
-                "ego_predicted_pace": float(ego.get("last_lap_time", 85.0)),
-                "ego_predicted_deg": self._compound_deg_rate.get(
-                    ego.get("compound", "MEDIUM"), 0.045
-                ) * float(ego.get("tyre_age", 5.0)),
-                "ego_recently_pitted": 1 if int(ego.get("pit_count", 0)) > 0 else 0,
-                # Strategic context for derived feature computation (inside OpponentModel.predict)
-                "laps_past_nominal": max(0.0, tyre_age - nominal_stint),
-                "tyre_life_fraction": min(1.0, tyre_age / max(1, nominal_stint)),
-                "field_median_lap_time": pred_pace,
-            }
-
-            # Override weather if RaceState has current conditions
             cond = getattr(state, "current_conditions", None)
-            if cond is not None:
-                if getattr(cond, "track_temp", None) is not None:
-                    opp_state_dict["track_temp"] = float(cond.track_temp)
-                if getattr(cond, "air_temp", None) is not None:
-                    opp_state_dict["air_temp"] = float(cond.air_temp)
-                if getattr(cond, "has_safety_car", False):
-                    opp_state_dict["is_safety_car"] = 1
-                if getattr(cond, "has_vsc", False):
-                    opp_state_dict["is_vsc"] = 1
+            track_temp = float(cond.track_temp) if cond and getattr(cond, "track_temp", None) is not None else 30.0
+            air_temp = float(cond.air_temp) if cond and getattr(cond, "air_temp", None) is not None else 25.0
+            cond_sc = bool(cond and getattr(cond, "has_safety_car", False))
+            cond_vsc = bool(cond and getattr(cond, "has_vsc", False))
 
+            opp_state_dict = self._build_opp_state_dict(
+                opp_compound=str(opp.get("compound", "MEDIUM")),
+                opp_tyre_age=float(opp.get("tyre_age", 1.0)),
+                opp_pit_count=int(opp.get("pit_count", 0)),
+                opp_pos=int(opp.get("position", 5)),
+                opp_pace=float(opp.get("last_lap_time", 85.0)),
+                opp_gap_to_leader=float(opp.get("gap_to_leader", 5.0)),
+                opp_cum_time=float(opp.get("cumulative_race_time", 0.0)),
+                opp_team=opp.get("team"),
+                ego_pos=int(ego.get("position", 5)),
+                ego_compound=str(ego.get("compound", "MEDIUM")),
+                ego_tyre_age=float(ego.get("tyre_age", 5.0)),
+                ego_pace=float(ego.get("last_lap_time", 85.0)),
+                ego_cum_time=float(ego.get("cumulative_race_time", 0.0)),
+                ego_recently_pitted=1 if ego_pitted else 0,
+                state=state,
+                sim_lap=sim_lap,
+                total_laps=total_laps,
+                sc_prob=sc_prob,
+                is_sc=is_sc,
+                track_temp=track_temp,
+                air_temp=air_temp,
+                cond_sc=cond_sc,
+                cond_vsc=cond_vsc,
+            )
             pred = opp_model.predict(opp_state_dict)
             p_pit = float(pred.get("p_pit", 0.05))
             val = max(1e-4, min(1.0 - 1e-4, p_pit))
@@ -550,9 +728,7 @@ class RaceScenarioSimulator:
 
         # 1. Base dry pace + compound pace offset + dynamic team pace offset
         comp_offset = self._compound_pace_offset.get(compound, 0.0)
-        team_offset = 0.0
-        if self.pace_tracker is not None and hasattr(self.pace_tracker, "get_team_offset"):
-            team_offset = float(self.pace_tracker.get_team_offset(car.get("team")))
+        team_offset = self._get_cached_team_offset(car.get("team"))
         base = circuit_base + comp_offset + team_offset
 
         # 2. Fuel consumption weight penalty (burns off linearly)
@@ -572,7 +748,7 @@ class RaceScenarioSimulator:
             tyre_deg = deg_slope * tyre_age + 0.008 * (tyre_age ** 1.3)
 
         # Cliff penalty if tyre age exceeds compound limit (applies regardless of deg source)
-        max_age = self.config.get_max_tyre_age(compound)
+        max_age = self._ensure_max_age_cache().get(compound) or self.config.get_max_tyre_age(compound)
         if tyre_age > max_age:
             cliff_excess = tyre_age - max_age
             tyre_deg += 0.35 * (cliff_excess ** 1.5)
@@ -947,20 +1123,8 @@ class RaceScenarioSimulator:
                 c_init_stint = int(car.get("_initial_stint", c_stint))
 
                 team_str = str(car.get("team", ""))
-                if self.pace_tracker is not None and hasattr(self.pace_tracker, "get_team_offset"):
-                    team_tier_offset = float(self.pace_tracker.get_team_offset(team_str))
-                else:
-                    team_tier_offset = (
-                        -0.45 if any(t in team_str.lower() for t in ["mclaren", "red bull", "ferrari", "mercedes"])
-                        else (0.40 if any(t in team_str.lower() for t in ["kick", "sauber", "haas", "williams"]) else 0.0)
-                    )
-
-                if self.pitstop_adapter is not None:
-                    car_pit_loss = float(
-                        self.pitstop_adapter.predict_mean_duration(circuit=circuit_name, team=team_str)
-                    )
-                else:
-                    car_pit_loss = float(self.config.pit_loss_green_seconds)
+                team_tier_offset = self._get_cached_team_offset(team_str)
+                car_pit_loss = self._get_cached_pit_loss(state, team_str)
 
                 if d_code == ego_driver:
                     for sim_l in range(horizon_end + 1, total_laps + 1):
@@ -999,7 +1163,7 @@ class RaceScenarioSimulator:
                         else:
                             deg_slope = self._compound_deg_rate.get(c_comp, 0.045)
                             lap_deg = deg_slope * c_age + 0.008 * (c_age ** 1.3)
-                        max_age_limit = self.config.get_max_tyre_age(c_comp)
+                        max_age_limit = self._ensure_max_age_cache().get(c_comp) or self.config.get_max_tyre_age(c_comp)
                         if c_age > max_age_limit:
                             lap_deg += 0.35 * ((c_age - max_age_limit) ** 1.5)
 
@@ -1135,6 +1299,7 @@ class RaceScenarioSimulator:
         elif self.pace_tracker is not None and hasattr(self.pace_tracker, "update_from_race_state"):
             self.pace_tracker.update_from_race_state(state, circuit_base=circuit_base)
 
+        self._ensure_max_age_cache()
         initial_cars, ego_code, tier1_drivers = self._init_simulation_state(state, ego_driver)
 
         rollouts: list[RolloutOutcome] = []
@@ -1260,14 +1425,27 @@ class RaceScenarioSimulator:
         else:
             effective_horizon = remaining_laps
 
+        self._team_offset_cache.clear()
+        self._pit_loss_cache.clear()
+        self._max_age_cache = {
+            c: self.config.get_max_tyre_age(c)
+            for c in ("SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET")
+        }
+
         if self.overtake_adapter is not None and hasattr(self.overtake_adapter, "prewarm_circuit"):
             circuit_name = getattr(state, "location", None) or getattr(state, "grand_prix", None) or "unknown"
             self.overtake_adapter.prewarm_circuit(str(circuit_name))
 
-        # Prewarm TyreDegAdapter predictions in one batch call across the full race span
-        if self.tyre_deg_adapter is not None:
-            init_cars, _, _ = self._init_simulation_state(state, ego_driver)
-            self._prewarm_tyre_deg_cache(state, init_cars, current_lap, total_laps, total_laps)
+        # Prewarm TyreDegAdapter & OpponentModel predictions in batched XGBoost passes
+        if self.tyre_deg_adapter is not None or self.opponent_interface is not None:
+            init_cars, ego_code, tier1_drivers = self._init_simulation_state(state, ego_driver)
+            if self.tyre_deg_adapter is not None:
+                self._prewarm_tyre_deg_cache(state, init_cars, current_lap, total_laps, total_laps)
+            if self.opponent_interface is not None:
+                sc_prob = self._get_sc_hazard_prob(state, current_lap)
+                self._prewarm_opp_pit_cache(
+                    state, init_cars, ego_code, tier1_drivers, current_lap, total_laps, sc_prob
+                )
 
         for strat in strategies:
             # Common Random Numbers: share seed across candidates so stochastic SC/opponent draws match
@@ -1310,10 +1488,18 @@ class RaceScenarioSimulator:
             gap_ahead_to_lead is not None and gap_ahead_to_lead < 1.0 and gap < 1.0
         )
 
+        p_bucket = max(-1.0, min(3.5, round(pace_delta * 2) / 2.0))
+        if -12.0 <= tyre_age_delta <= 12.0:
+            t_bucket = round(tyre_age_delta / 2.0) * 2.0
+        elif tyre_age_delta < -12.0:
+            t_bucket = -12.0
+        else:
+            t_bucket = min(24.0, round(tyre_age_delta / 4.0) * 4.0)
+
         ot_key = (
             round(gap * 10) / 10.0,
-            round(pace_delta * 2) / 2.0,
-            round(tyre_age_delta / 2.0) * 2.0,
+            p_bucket,
+            t_bucket,
             compound_behind,
             compound_ahead,
             is_fresh,

@@ -20,6 +20,7 @@ import asyncio
 import copy
 import math
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -47,6 +48,7 @@ _opponent_model     = None
 _opponent_interface = None
 _overtake_adapter   = None
 _rl_decision_policy = None
+_LOAD_LOCK          = threading.Lock()
 
 
 def _ensure_loaded():
@@ -57,64 +59,68 @@ def _ensure_loaded():
     if _engine is not None:
         return
 
-    from strategy_engine.engine import StrategyEngine
-    from strategy_engine.types import StrategyEngineConfig
-    from lap_time.adapter import LapTimeAdapter
-    from tyre_deg.adapter import TyreDegAdapter
-    from pitstop.adapter import PitstopAdapter
-    from sc_risk.adapter import SCRiskAdapter
-    from opponent_model.model import OpponentModel
-    from opponent_model.mc_interface import MonteCarloOpponentInterface
-    from overtake.adapter import OvertakeAdapter
-    from decision_engine.rl.dqn import RLDecisionPolicy
+    with _LOAD_LOCK:
+        if _engine is not None:
+            return
 
-    # 1. Lap Time Adapter
-    _lap_time_adapter = LapTimeAdapter()
+        from strategy_engine.engine import StrategyEngine
+        from strategy_engine.types import StrategyEngineConfig
+        from lap_time.adapter import LapTimeAdapter
+        from tyre_deg.adapter import TyreDegAdapter
+        from pitstop.adapter import PitstopAdapter
+        from sc_risk.adapter import SCRiskAdapter
+        from opponent_model.model import OpponentModel
+        from opponent_model.mc_interface import MonteCarloOpponentInterface
+        from overtake.adapter import OvertakeAdapter
+        from decision_engine.rl.dqn import RLDecisionPolicy
 
-    # 2. Tyre Degradation Adapter
-    _tyre_deg_adapter = TyreDegAdapter()
+        # 1. Lap Time Adapter
+        _lap_time_adapter = LapTimeAdapter()
 
-    # 3. Pitstop Duration Adapter
-    _pitstop_adapter = PitstopAdapter()
+        # 2. Tyre Degradation Adapter
+        _tyre_deg_adapter = TyreDegAdapter()
 
-    # 4. Safety Car Risk Adapter & Calibrated Multi-Horizon XGBoost Models
-    sc_dir = ROOT / "models" / "SC Estimation"
-    sc_csv = sc_dir / "sc_vsc_historical_prior.csv"
-    _sc_risk_adapter = SCRiskAdapter(circ_prog_csv=str(sc_csv)) if sc_csv.exists() else None
+        # 3. Pitstop Duration Adapter
+        _pitstop_adapter = PitstopAdapter()
 
-    try:
-        _sc_features_sc  = joblib.load(sc_dir / "sc_risk_logit_features_sc.joblib")
-        _sc_features_vsc = joblib.load(sc_dir / "sc_risk_logit_features_vsc.joblib")
-        _sc_xgb_cal_sc   = {h: joblib.load(sc_dir / f"sc_xgb_cal_h{h}_sc.joblib") for h in [1, 3, 5, 10]}
-        _sc_xgb_cal_vsc  = {h: joblib.load(sc_dir / f"sc_xgb_cal_h{h}_vsc.joblib") for h in [1, 3, 5, 10]}
-    except Exception:
-        _sc_features_sc = _sc_features_vsc = _sc_xgb_cal_sc = _sc_xgb_cal_vsc = None
+        # 4. Safety Car Risk Adapter & Calibrated Multi-Horizon XGBoost Models
+        sc_dir = ROOT / "models" / "SC Estimation"
+        sc_csv = sc_dir / "sc_vsc_historical_prior.csv"
+        _sc_risk_adapter = SCRiskAdapter(circ_prog_csv=str(sc_csv)) if sc_csv.exists() else None
 
-    # 5. Opponent Model (XGBoost + Platt/Isotonic Calibrator + Bayesian Updater)
-    try:
-        _opponent_model = OpponentModel.load()
-    except Exception:
-        _opponent_model = OpponentModel()
-    _opponent_interface = MonteCarloOpponentInterface(_opponent_model)
+        try:
+            _sc_features_sc  = joblib.load(sc_dir / "sc_risk_logit_features_sc.joblib")
+            _sc_features_vsc = joblib.load(sc_dir / "sc_risk_logit_features_vsc.joblib")
+            _sc_xgb_cal_sc   = {h: joblib.load(sc_dir / f"sc_xgb_cal_h{h}_sc.joblib") for h in [1, 3, 5, 10]}
+            _sc_xgb_cal_vsc  = {h: joblib.load(sc_dir / f"sc_xgb_cal_h{h}_vsc.joblib") for h in [1, 3, 5, 10]}
+        except Exception:
+            _sc_features_sc = _sc_features_vsc = _sc_xgb_cal_sc = _sc_xgb_cal_vsc = None
 
-    # 6. Overtake Model (XGBoost + Calibrator + Circuit Difficulties)
-    _overtake_adapter = OvertakeAdapter()
+        # 5. Opponent Model (XGBoost + Platt/Isotonic Calibrator + Bayesian Updater)
+        try:
+            _opponent_model = OpponentModel.load()
+        except Exception:
+            _opponent_model = OpponentModel()
+        _opponent_interface = MonteCarloOpponentInterface(_opponent_model)
 
-    # 7. RL Decision Engine (Candidate-Conditioned Dueling Double-DQN)
-    dqn_path = ROOT / "models" / "Decision Engine" / "decision_engine_dqn.pt"
-    _rl_decision_policy = RLDecisionPolicy.from_checkpoint(dqn_path)
+        # 6. Overtake Model (XGBoost + Calibrator + Circuit Difficulties)
+        _overtake_adapter = OvertakeAdapter()
 
-    # Wire all 6 adapters into the Monte Carlo Strategy Engine
-    cfg = StrategyEngineConfig()
-    _engine = StrategyEngine(
-        config=cfg,
-        lap_time_adapter=_lap_time_adapter,
-        tyre_deg_adapter=_tyre_deg_adapter,
-        sc_risk_adapter=_sc_risk_adapter,
-        opponent_interface=_opponent_interface,
-        overtake_adapter=_overtake_adapter,
-        pitstop_adapter=_pitstop_adapter,
-    )
+        # 7. RL Decision Engine (Candidate-Conditioned Dueling Double-DQN)
+        dqn_path = ROOT / "models" / "Decision Engine" / "decision_engine_dqn.pt"
+        _rl_decision_policy = RLDecisionPolicy.from_checkpoint(dqn_path)
+
+        # Wire all 6 adapters into the Monte Carlo Strategy Engine (publish _engine last)
+        cfg = StrategyEngineConfig()
+        _engine = StrategyEngine(
+            config=cfg,
+            lap_time_adapter=_lap_time_adapter,
+            tyre_deg_adapter=_tyre_deg_adapter,
+            sc_risk_adapter=_sc_risk_adapter,
+            opponent_interface=_opponent_interface,
+            overtake_adapter=_overtake_adapter,
+            pitstop_adapter=_pitstop_adapter,
+        )
 
 
 def get_engine():
@@ -137,15 +143,13 @@ def get_adapters():
 
 
 def reset_pipeline_state() -> None:
-    """Clear per-session stateful caches across singleton adapters and simulator."""
+    """Clear per-session stateful caches across singleton adapters while preserving circuit overtake tables."""
     if _lap_time_adapter is not None and hasattr(_lap_time_adapter, "reset"):
         _lap_time_adapter.reset()
     if _tyre_deg_adapter is not None and hasattr(_tyre_deg_adapter, "reset"):
         _tyre_deg_adapter.reset()
-    if _overtake_adapter is not None and hasattr(_overtake_adapter, "clear_cache"):
-        _overtake_adapter.clear_cache()
     if _engine is not None and getattr(_engine, "simulator", None) is not None:
-        _engine.simulator.clear_cache()
+        _engine.simulator.clear_cache(include_overtake=False)
         if getattr(_engine.simulator, "pace_tracker", None) is not None:
             _engine.simulator.pace_tracker.reset()
 

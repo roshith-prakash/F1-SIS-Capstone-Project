@@ -263,11 +263,39 @@ class TyreDegAdapter:
         if self._booster is not None:
             arr = np.asarray([[r[c] for c in self.feature_cols] for r in rows], dtype=np.float32)
             if self._iteration_range is not None:
-                return np.asarray(self._booster.inplace_predict(arr, iteration_range=self._iteration_range))
-            return np.asarray(self._booster.inplace_predict(arr))
+                preds = np.asarray(
+                    self._booster.inplace_predict(arr, iteration_range=self._iteration_range),
+                    dtype=np.float64,
+                )
+            else:
+                preds = np.asarray(self._booster.inplace_predict(arr), dtype=np.float64)
+            return self._apply_dry_late_stint_tail(rows, preds)
 
         df_batch = pd.DataFrame(rows)[self.feature_cols]
         return np.asarray(model.predict(df_batch))
+
+    # Compound_Encoded (SOFT=1, MEDIUM=2, HARD=3) -> (tail_start_age, linear_slope, accel_coeff).
+    # Compensates for XGBoost leaf saturation on long dry stints past training support.
+    _DRY_LATE_STINT_TAIL: dict[int, tuple[float, float, float]] = {
+        1: (13.0, 0.055, 0.015),
+        2: (16.0, 0.045, 0.011),
+        3: (20.0, 0.042, 0.009),
+    }
+
+    @classmethod
+    def _apply_dry_late_stint_tail(cls, rows: list[dict[str, Any]], preds: np.ndarray) -> np.ndarray:
+        """Add progressive compound-specific late-stint degradation past tree split saturation."""
+        out = np.array(preds, dtype=np.float64, copy=True)
+        tail_map = cls._DRY_LATE_STINT_TAIL
+        for i, row in enumerate(rows):
+            params = tail_map.get(int(row.get("Compound_Encoded", 0)))
+            if params is None:
+                continue
+            start_age, slope, accel = params
+            excess = float(row.get("TyreAge", 0.0)) - start_age
+            if excess > 0.0:
+                out[i] += slope * excess + accel * (excess ** 1.35)
+        return out
 
     def reset(self) -> None:
         """Reset per-race stint and residual tracking history."""

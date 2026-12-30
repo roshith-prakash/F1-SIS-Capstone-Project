@@ -121,8 +121,8 @@ class OvertakeAdapter:
             return
 
         gaps = [round(i * 0.1, 1) for i in range(11)]
-        paces = [-0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5]
-        tyre_deltas = list(range(-12, 14, 2))
+        paces = [-1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5]
+        tyre_deltas = list(range(-12, 14, 2)) + [16, 20, 24]
         compounds = ("SOFT", "MEDIUM", "HARD")
 
         rows: list[dict[str, Any]] = []
@@ -325,10 +325,15 @@ class OvertakeAdapter:
         )
 
         canon_circuit = resolve_circuit_name(circuit)
-        # Quantize inputs for high-performance Monte Carlo memoization
+        # Quantize inputs (and clamp plateau tails) for high-performance Monte Carlo memoization
         g_bucket = round(gap_seconds * 10) / 10.0
-        p_bucket = round(pace_delta * 2) / 2.0
-        t_bucket = round(tyre_age_delta / 2.0) * 2.0
+        p_bucket = max(-1.0, min(3.5, round(pace_delta * 2) / 2.0))
+        if -12.0 <= tyre_age_delta <= 12.0:
+            t_bucket = round(tyre_age_delta / 2.0) * 2.0
+        elif tyre_age_delta < -12.0:
+            t_bucket = -12.0
+        else:
+            t_bucket = min(24.0, round(tyre_age_delta / 4.0) * 4.0)
 
         cache_key = (
             g_bucket,

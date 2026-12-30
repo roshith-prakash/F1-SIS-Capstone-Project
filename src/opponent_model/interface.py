@@ -82,7 +82,7 @@ def predict_opponent(
     active_model = model or get_default_opponent_model()
 
     # 1. Resolve State Vector
-    if hasattr(state, "to_dict"):
+    if not hasattr(state, "participants") and hasattr(state, "to_dict"):
         vec = state
         opp_code = getattr(vec, "driver", str(opponent_driver or "OPP"))
         ego_code = getattr(vec, "ego_driver", str(ego_driver or ""))
