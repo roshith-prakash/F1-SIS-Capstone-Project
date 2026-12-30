@@ -14,11 +14,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install CPU-only PyTorch first so requirements.txt does not pull full CUDA wheels,
-# then install remaining Python deps (layer-cached unless requirements.txt changes)
-COPY requirements.txt .
+# Install CPU-only PyTorch first so requirements-api.txt does not pull full CUDA wheels,
+# then install only the lean runtime Python deps needed by the FastAPI server
+COPY requirements-api.txt .
 RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir -r requirements.txt
+    && pip install --no-cache-dir -r requirements-api.txt
+
+# Keep memory footprint small for 512 MB hosts (e.g. Render free tier)
+ENV MALLOC_ARENA_MAX=2 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1
 
 # Copy application source, pre-trained models, and dry race lap CSVs
 COPY src/ ./src/

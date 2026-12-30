@@ -13,10 +13,22 @@ from .replay_buffer import (
     PrioritizedVariableCandidateReplayBuffer,
     SumTree,
 )
-from .environment import F1StrategyEnv
-from .trainer import DQNTrainer
 from .opponent_policy import ReactiveOpponentPolicy, create_random_opponent_policies
 from .curriculum import CurriculumScheduler
+
+_LAZY_IMPORTS = {
+    "F1StrategyEnv": (".environment", "F1StrategyEnv"),
+    "DQNTrainer": (".trainer", "DQNTrainer"),
+}
+
+
+def __getattr__(name: str):
+    if name in _LAZY_IMPORTS:
+        import importlib
+        mod_path, attr = _LAZY_IMPORTS[name]
+        mod = importlib.import_module(mod_path, __name__)
+        return getattr(mod, attr)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "StrategyRewardCalculator",

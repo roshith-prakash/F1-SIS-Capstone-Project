@@ -24,14 +24,21 @@ from .mc_interface import (
     run_mc_sensitivity_experiment,
     run_multi_horizon_mc_experiment,
 )
-from .race_replay import (
-    simulate_race_with_opponent_model,
-    render_opponent_race_dashboard_html,
-    plot_race_opponent_analysis,
-    get_driver_race_telemetry,
-    render_driver_opponent_card_html,
-    plot_single_driver_opponent_analysis,
-)
+_LAZY_RACE_REPLAY = {
+    "simulate_race_with_opponent_model",
+    "render_opponent_race_dashboard_html",
+    "plot_race_opponent_analysis",
+    "get_driver_race_telemetry",
+    "render_driver_opponent_card_html",
+    "plot_single_driver_opponent_analysis",
+}
+
+
+def __getattr__(name: str):
+    if name in _LAZY_RACE_REPLAY:
+        from . import race_replay
+        return getattr(race_replay, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "OpponentStateVector",
