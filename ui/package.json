@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "concurrently -k -p \"[{name}]\" -n \"FASTAPI,NEXTJS\" -c \"yellow.bold,cyan.bold\" \"npm run backend\" \"next dev\"",
-    "backend": "cd .. && python -m uvicorn src.api.main:app --port 8000",
+    "backend": "cd .. && python -m uvicorn src.api.main:app --port 8000 --reload --reload-dir src",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"

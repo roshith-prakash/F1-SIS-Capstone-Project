@@ -31,7 +31,7 @@ export function StrategyComparisonTable({
   const displayStrats = strategies.slice(0, 6);
 
   return (
-    <div style={{ overflowX: "auto" }}>
+    <div className="table-scroll table-scroll-wide">
       <table
         style={{
           width: "100%",

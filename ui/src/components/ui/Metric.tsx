@@ -30,7 +30,7 @@ export function Metric({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 }}>
       <div
         style={{
           fontSize: "0.7rem",
@@ -41,15 +41,16 @@ export function Metric({
         {label}
       </div>
 
-      <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap", minWidth: 0 }}>
         <div
-          className="font-mono"
+          className={`font-mono metric-value-${size}`}
           style={{
             fontSize: valueSizes[size],
             fontWeight: 700,
             lineHeight: 1.2,
             color: highlight ? "var(--f1-red)" : "var(--text-primary)",
             letterSpacing: "-0.02em",
+            minWidth: 0,
           }}
         >
           {value}
@@ -74,7 +75,7 @@ export function Metric({
       </div>
 
       {subValue && (
-        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", overflowWrap: "anywhere" }}>
           {subValue}
         </div>
       )}
@@ -90,15 +91,8 @@ interface MetricGridProps {
 export function MetricGrid({ children, columns = 4 }: MetricGridProps) {
   return (
     <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-        gap: "16px",
-        padding: "16px 20px",
-        background: "var(--surface)",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--radius-lg)",
-      }}
+      className="metric-grid"
+      style={{ "--metric-cols": columns } as React.CSSProperties}
     >
       {children}
     </div>

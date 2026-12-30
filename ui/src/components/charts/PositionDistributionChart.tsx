@@ -25,11 +25,11 @@ export function PositionDistributionChart() {
 
           return (
             <div key={strat.id} style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
-                <span style={{ color: "var(--text-primary)", fontWeight: 500 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px", fontSize: "0.8rem" }}>
+                <span style={{ color: "var(--text-primary)", fontWeight: 500, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {idx + 1}. {strat.name}
                 </span>
-                <span className="font-mono" style={{ color: "var(--text-secondary)", fontWeight: 600 }}>
+                <span className="font-mono" style={{ color: "var(--text-secondary)", fontWeight: 600, flexShrink: 0 }}>
                   P{strat.expected_position.toFixed(1)}
                 </span>
               </div>

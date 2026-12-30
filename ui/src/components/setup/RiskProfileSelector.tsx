@@ -27,7 +27,7 @@ export function RiskProfileSelector({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 165px), 1fr))",
           gap: "8px",
         }}
       >

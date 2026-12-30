@@ -36,9 +36,9 @@ export function ReplayPage() {
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg-app)" }}>
-      <div style={{ maxWidth: "1180px", margin: "0 auto", padding: "28px 24px 48px 24px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px", gap: "16px" }}>
-          <div>
+      <div className="replay-page">
+        <div className="replay-header">
+          <div style={{ minWidth: 0 }}>
             <h1 style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
               Session Replay
             </h1>
@@ -47,14 +47,14 @@ export function ReplayPage() {
             </p>
           </div>
 
-          <Link href="/race" className="btn-secondary" style={{ textDecoration: "none" }}>
+          <Link href="/race" className="btn-secondary" style={{ textDecoration: "none", whiteSpace: "nowrap" }}>
             Back to Pit Wall
           </Link>
         </div>
 
         <LapScrubber selectedLap={selectedLap} onSelectLap={setSelectedLap} />
 
-        <div style={{ display: "grid", gridTemplateColumns: "320px 1fr", gap: "20px", alignItems: "start" }}>
+        <div className="sis-grid-replay">
           <div className="sis-card" style={{ gap: "16px" }}>
             <span className="sis-card-title">Snapshot · Lap {selectedLap}</span>
 

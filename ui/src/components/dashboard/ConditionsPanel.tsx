@@ -15,7 +15,7 @@ export function ConditionsPanel() {
     <div className="sis-card" style={{ gap: "12px" }}>
       <span className="sis-card-title">Track Conditions</span>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
         <div>
           <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Track</div>
           <div className="font-mono" style={{ fontSize: "1.05rem", fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>

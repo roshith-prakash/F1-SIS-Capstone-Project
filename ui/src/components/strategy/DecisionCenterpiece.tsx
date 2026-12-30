@@ -98,7 +98,7 @@ export function DecisionCenterpiece() {
       }}
     >
       {/* Top Meta Row */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <span className="sis-card-title">Recommendation · Lap {currentLap}</span>
           {rec.changed_from_last_lap && (
@@ -131,6 +131,7 @@ export function DecisionCenterpiece() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
             gap: "10px",
           }}
         >
@@ -169,6 +170,7 @@ export function DecisionCenterpiece() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
             gap: "10px",
           }}
         >
@@ -221,11 +223,8 @@ export function DecisionCenterpiece() {
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "2px" }}>
             <span
-              className="font-mono"
+              className="font-mono decision-call-value"
               style={{
-                fontSize: "1.9rem",
-                fontWeight: 700,
-                letterSpacing: "-0.02em",
                 color: isPit ? "var(--f1-red)" : "var(--text-primary)",
               }}
             >
@@ -240,7 +239,7 @@ export function DecisionCenterpiece() {
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: "24px" }}>
+        <div className="decision-action-metrics">
           <div>
             <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 500 }}>
               Expected Finish
@@ -322,7 +321,7 @@ export function DecisionCenterpiece() {
       </div>
 
       {/* Confidence & Margin */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px", alignItems: "center" }}>
+      <div className="decision-meta-grid">
         <ConfidenceIndicator confidence={rec.confidence} />
 
         <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
@@ -382,14 +381,7 @@ export function DecisionCenterpiece() {
 
         {showOverride && (
           <div
-            className="fade-in"
-            style={{
-              marginTop: "12px",
-              display: "grid",
-              gridTemplateColumns: overrideAction === "stay_out" ? "1.4fr auto" : "1.2fr 1fr auto",
-              gap: "8px",
-              alignItems: "center",
-            }}
+            className={`fade-in decision-override-grid${overrideAction === "stay_out" ? " stay-out" : ""}`}
           >
             <select
               value={overrideAction}

@@ -861,10 +861,12 @@ async def evaluate_lap(session, lap_num: int) -> dict:
 # ── Sandbox simulation ─────────────────────────────────────────────────────────
 
 async def evaluate_sandbox(session, action: str, compound: str, stay_out_laps: int = 3) -> dict:
-    from strategy_engine.types import Strategy
+    from decision_engine.baseline import BaselineDecisionPolicy
+    from strategy_engine.types import StintPlan, Strategy
 
     _ensure_loaded()
     engine = _engine
+    rl_policy = _rl_decision_policy
     df = session.df_laps
     total = session.total_laps
     lap_num = max(1, session.current_lap - 1) if session.current_lap > 1 and session.current_lap not in session.lap_cache else session.current_lap
@@ -873,39 +875,101 @@ async def evaluate_sandbox(session, action: str, compound: str, stay_out_laps: i
     state = build_race_state_from_csv(df, lap_num, total, gp_name)
 
     ego = state.participants.get(session.driver)
-    current_compound = ego.compound if ego else "MEDIUM"
+    if session.ego_driver_overrides and ego:
+        last_pit = session.ego_driver_overrides.get("last_pit_lap", lap_num)
+        if lap_num >= last_pit:
+            laps_since = lap_num - last_pit
+            ego.compound = session.ego_driver_overrides["compound"]
+            ego.tyre_life = float(laps_since)
+            ego.pit_count = session.ego_driver_overrides["pit_count"]
+            ego.is_pit_in_lap = (laps_since == 0)
+            ego.is_pit_out_lap = (laps_since == 1)
+
+    current_compound = str(ego.compound if ego else "MEDIUM").upper()
+    target_compound = str(compound or "HARD").upper()
+    curr_tyre_age = int(ego.tyre_life if ego and ego.tyre_life is not None else 0)
+    prior_pit_count = int(ego.pit_count if ego and ego.pit_count is not None else 0)
     current_pos = int(ego.position if ego else 5)
     remaining = max(1, total - lap_num)
+    stint_start_base = max(1, lap_num - curr_tyre_age)
 
     if action in ("pit_this_lap", "pit_next_lap"):
         pit_lap = lap_num if action == "pit_this_lap" else min(total - 1, lap_num + 1)
+        offset = max(0, pit_lap - lap_num)
+        stints = [
+            StintPlan(
+                stint_number=prior_pit_count + 1,
+                compound=current_compound,
+                target_laps=curr_tyre_age + offset,
+                start_lap=stint_start_base,
+                end_lap=pit_lap,
+            ),
+            StintPlan(
+                stint_number=prior_pit_count + 2,
+                compound=target_compound,
+                target_laps=max(1, total - pit_lap),
+                start_lap=pit_lap,
+                end_lap=total,
+            ),
+        ]
         forced = Strategy(
-            strategy_id=f"sandbox_{action}_{compound}",
-            name=f"Sandbox: {action.replace('_', ' ').title()} → {compound}",
+            strategy_id=f"sandbox_{action}_{target_compound}",
+            name=f"Sandbox: {action.replace('_', ' ').title()} → {target_compound}",
             num_stops=1,
             pit_laps=[pit_lap],
-            compounds=[current_compound, compound],
+            compounds=[target_compound],
+            stints=stints,
             tactical_intent="nominal",
         )
     else:
         planned_pit = lap_num + max(1, stay_out_laps)
         if planned_pit < total and (ego is None or ego.pit_count == 0):
-            next_comp = "HARD" if str(current_compound).upper() != "HARD" else "MEDIUM"
+            next_comp = "HARD" if current_compound != "HARD" else "MEDIUM"
+            target_compound = next_comp
+            offset = max(1, planned_pit - lap_num)
+            stints = [
+                StintPlan(
+                    stint_number=prior_pit_count + 1,
+                    compound=current_compound,
+                    target_laps=curr_tyre_age + offset,
+                    start_lap=stint_start_base,
+                    end_lap=planned_pit,
+                ),
+                StintPlan(
+                    stint_number=prior_pit_count + 2,
+                    compound=next_comp,
+                    target_laps=max(1, total - planned_pit),
+                    start_lap=planned_pit,
+                    end_lap=total,
+                ),
+            ]
             forced = Strategy(
                 strategy_id=f"sandbox_stay_out_{stay_out_laps}",
                 name=f"Sandbox: Stay Out {stay_out_laps} laps → {next_comp}",
                 num_stops=1,
                 pit_laps=[planned_pit],
-                compounds=[current_compound, next_comp],
+                compounds=[next_comp],
+                stints=stints,
                 tactical_intent="overcut",
             )
         else:
+            target_compound = current_compound
+            stints = [
+                StintPlan(
+                    stint_number=max(1, prior_pit_count + 1),
+                    compound=current_compound,
+                    target_laps=curr_tyre_age + remaining,
+                    start_lap=stint_start_base,
+                    end_lap=total,
+                )
+            ]
             forced = Strategy(
                 strategy_id="sandbox_stay_out",
                 name=f"Sandbox: Stay Out {stay_out_laps} more laps",
                 num_stops=0,
                 pit_laps=[],
-                compounds=[current_compound],
+                compounds=[],
+                stints=stints,
                 tactical_intent="nominal",
             )
 
@@ -919,19 +983,87 @@ async def evaluate_sandbox(session, action: str, compound: str, stay_out_laps: i
         horizon_laps=sb_horizon,
         n_rollouts=session.rollouts,
     )
-    sandbox_score = float(result.robustness * 0.5 + result.p_podium * 0.5)
     sandbox_pos = float(result.expected_position)
     sandbox_p_win = float(result.p_win)
     sandbox_p_pod = float(result.p_podium)
 
-    # Compare apples-to-apples against the AI recommendation's simulated strategy metrics
+    # Score using the same Decision Engine pipeline (RL Q-network + risk-profile adjustment)
     cached = session.lap_cache.get(lap_num, {})
     cached_strats = cached.get("strategies", [])
+    sb_cand = {
+        "strategy_id": forced.strategy_id,
+        "pit_laps": list(forced.pit_laps),
+        "compounds": list(forced.compounds),
+        "expected_position": sandbox_pos,
+        "p_win": sandbox_p_win,
+        "p_podium": sandbox_p_pod,
+        "p_top5": float(result.p_top5),
+        "tyre_risk": float(result.tyre_risk),
+        "traffic_risk": float(result.traffic_risk),
+        "robustness": float(result.robustness),
+    }
+
+    cand_dicts: list[dict[str, Any]] = [sb_cand]
+    top_ai_id: str | None = None
     if cached_strats:
-        top_ai = cached_strats[0]
-        ai_score = float(top_ai.get("robustness", 0.5) * 0.5 + top_ai.get("p_podium", 0.2) * 0.5)
+        top_ai_id = str(cached_strats[0].get("id"))
+        for cs in cached_strats:
+            cand_dicts.append({
+                "strategy_id": str(cs.get("id")),
+                "pit_laps": list(cs.get("pit_laps", [])),
+                "compounds": list(cs.get("compounds", [])),
+                "expected_position": float(cs.get("expected_position", current_pos)),
+                "p_win": float(cs.get("p_win", 0.0)),
+                "p_podium": float(cs.get("p_podium", 0.0)),
+                "p_top5": float(cs.get("p_top5", 0.0)),
+                "tyre_risk": float(cs.get("tyre_risk", 0.0)),
+                "traffic_risk": float(cs.get("traffic_risk", 0.0)),
+                "robustness": float(cs.get("robustness", 0.5)),
+            })
+
+    profile_name = str(session.profile or "balanced").strip().lower()
+    use_profile_adj = profile_name != "balanced"
+    prof_policy = BaselineDecisionPolicy(risk_profile=profile_name) if use_profile_adj else None
+    bal_policy = BaselineDecisionPolicy(risk_profile="balanced") if use_profile_adj else None
+
+    def _score_candidate(c_dict: dict[str, Any], raw_q: float) -> float:
+        prof_adj = 0.0
+        if use_profile_adj and prof_policy is not None and bal_policy is not None:
+            prof_adj = float(
+                np.clip(
+                    0.35 * (prof_policy._calculate_utility(c_dict) - bal_policy._calculate_utility(c_dict)) / 100.0,
+                    -0.06,
+                    0.06,
+                )
+            )
+        return raw_q + prof_adj
+
+    if rl_policy is not None:
+        rl_decision = rl_policy.select_action(
+            {"current_lap": lap_num, "ego_driver": session.driver, "strategies": cand_dicts},
+            race_state=state,
+        )
+        raw_q_vals = rl_decision.top_candidates_utilities or {}
+        sandbox_score = _score_candidate(
+            sb_cand,
+            float(raw_q_vals.get(forced.strategy_id, result.robustness)),
+        )
+        if top_ai_id is not None:
+            ai_cand = next(c for c in cand_dicts if c["strategy_id"] == top_ai_id)
+            ai_score = _score_candidate(
+                ai_cand,
+                float(raw_q_vals.get(top_ai_id, ai_cand["robustness"])),
+            )
+        else:
+            ai_score = sandbox_score
     else:
-        ai_score = 0.5
+        sandbox_score = float(result.robustness * 0.5 + result.p_podium * 0.5)
+        if cached_strats:
+            top_ai = cached_strats[0]
+            ai_score = float(top_ai.get("robustness", 0.5) * 0.5 + top_ai.get("p_podium", 0.2) * 0.5)
+        else:
+            ai_score = sandbox_score
+
     ai_pos = float(cached.get("recommendation", {}).get("expected_position", current_pos))
     delta = sandbox_score - ai_score
 
@@ -944,7 +1076,7 @@ async def evaluate_sandbox(session, action: str, compound: str, stay_out_laps: i
 
     return {
         "action": action,
-        "compound": compound,
+        "compound": target_compound,
         "expected_position": round(sandbox_pos, 2),
         "p_win": round(sandbox_p_win, 3),
         "p_podium": round(sandbox_p_pod, 3),

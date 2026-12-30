@@ -17,7 +17,7 @@ export function StrategicDivergenceLog() {
         </span>
       </div>
 
-      <div style={{ overflowX: "auto", maxHeight: "440px", overflowY: "auto" }}>
+      <div className="table-scroll" style={{ maxHeight: "440px", overflowY: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
           <thead>
             <tr style={{ borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: "0.68rem", textTransform: "uppercase", letterSpacing: "0.05em", textAlign: "left" }}>

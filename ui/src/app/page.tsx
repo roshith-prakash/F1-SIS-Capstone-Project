@@ -99,25 +99,8 @@ export default function SetupPage() {
   };
 
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        background: "var(--bg-app)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "48px 20px",
-      }}
-    >
-      <div
-        className="sis-card fade-in"
-        style={{
-          width: "100%",
-          maxWidth: "620px",
-          padding: "32px",
-          gap: "24px",
-        }}
-      >
+    <main className="setup-page">
+      <div className="sis-card fade-in setup-card">
         {/* Minimal Brand Header */}
         <div style={{ borderBottom: "1px solid var(--border-subtle)", paddingBottom: "18px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>

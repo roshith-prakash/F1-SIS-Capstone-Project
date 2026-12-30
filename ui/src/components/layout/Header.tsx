@@ -55,73 +55,59 @@ export function Header() {
   return (
     <header className="app-header">
       {/* Left: Minimal Brand + Session Context */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
-        <Link
-          href="/"
-          style={{
-            textDecoration: "none",
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            fontWeight: 700,
-            fontSize: "0.9rem",
-            letterSpacing: "-0.02em",
-            color: "var(--text-primary)",
-            flexShrink: 0,
-          }}
-        >
-          <span
+      <div className="header-left">
+        <div className="header-left-brand-group">
+          <Link
+            href="/"
             style={{
-              width: "7px",
-              height: "7px",
-              borderRadius: "50%",
-              background: "var(--f1-red)",
-            }}
-          />
-          <span>F1-SIS</span>
-        </Link>
-
-        <span style={{ color: "var(--border-strong)" }}>/</span>
-
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, fontSize: "0.84rem" }}>
-          <span
-            style={{
-              fontWeight: 600,
+              textDecoration: "none",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              fontWeight: 700,
+              fontSize: "0.9rem",
+              letterSpacing: "-0.02em",
               color: "var(--text-primary)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
-            {config.raceName || "Grand Prix"}
-          </span>
-          <span className="font-mono" style={{ fontSize: "0.78rem", color: "var(--text-secondary)", fontWeight: 600 }}>
-            {config.driver}
-          </span>
-          <span style={{ fontSize: "0.76rem", color: "var(--text-muted)", textTransform: "capitalize" }}>
-            {config.profile}
-          </span>
+            <span
+              style={{
+                width: "7px",
+                height: "7px",
+                borderRadius: "50%",
+                background: "var(--f1-red)",
+              }}
+            />
+            <span>F1-SIS</span>
+          </Link>
+
+          <span style={{ color: "var(--border-strong)", flexShrink: 0 }}>/</span>
+
+          <div className="header-session">
+            <span className="header-race-name">
+              {config.raceName || "Grand Prix"}
+            </span>
+            <span className="font-mono" style={{ fontSize: "0.78rem", color: "var(--text-secondary)", fontWeight: 600, flexShrink: 0 }}>
+              {config.driver}
+            </span>
+            <span className="header-hide-sm" style={{ fontSize: "0.76rem", color: "var(--text-muted)", textTransform: "capitalize", flexShrink: 0 }}>
+              {config.profile}
+            </span>
+          </div>
         </div>
 
         <StatusBadge type={trackType} size="sm" />
       </div>
 
       {/* Right: Lap Counter, Single / Multi-Lap Controls, Navigation */}
-      <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
+      <div className="header-right">
         {/* Compact Lap Progress */}
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <span className="font-mono" style={{ fontSize: "0.78rem", color: "var(--text-secondary)", fontWeight: 600 }}>
+        <div className="header-progress">
+          <span className="font-mono" style={{ fontSize: "0.78rem", color: "var(--text-secondary)", fontWeight: 600, whiteSpace: "nowrap" }}>
             L{currentLap}/{totalLaps || "--"}
           </span>
-          <div
-            style={{
-              width: "70px",
-              height: "3px",
-              background: "var(--surface-tertiary)",
-              borderRadius: "var(--radius-pill)",
-              overflow: "hidden",
-            }}
-          >
+          <div className="header-progress-bar">
             <div
               style={{
                 width: `${lapProgress}%`,
@@ -135,8 +121,8 @@ export function Header() {
 
         {lastEvaluationTimeMs !== null && !isCalculating && (
           <span
-            className="font-mono"
-            style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}
+            className="font-mono header-hide-md"
+            style={{ fontSize: "0.72rem", color: "var(--text-muted)", whiteSpace: "nowrap" }}
             title={`Pipeline evaluation time: ${lastEvaluationTimeMs}ms`}
           >
             {lastEvaluationTimeMs < 1000
@@ -151,6 +137,7 @@ export function Header() {
           onClick={advance}
           disabled={isCalculating || isRaceComplete || isBatchActive}
           className="btn-next-lap"
+          style={{ whiteSpace: "nowrap" }}
           title="Press Space or Right Arrow to advance 1 lap"
         >
           {isCalculating && !isBatchActive ? (
@@ -163,7 +150,7 @@ export function Header() {
             <>
               <span>Next Lap</span>
               <span
-                className="font-mono"
+                className="font-mono header-hide-md"
                 style={{
                   fontSize: "0.66rem",
                   opacity: 0.78,
@@ -190,6 +177,7 @@ export function Header() {
                 fontSize: "0.78rem",
                 borderColor: "var(--f1-red-border)",
                 color: "var(--f1-red)",
+                whiteSpace: "nowrap",
               }}
               title="Stop after the current lap finishes"
             >
@@ -256,7 +244,7 @@ export function Header() {
         <Link
           href="/race/replay"
           className="btn-secondary"
-          style={{ textDecoration: "none", fontSize: "0.78rem", padding: "6px 10px" }}
+          style={{ textDecoration: "none", fontSize: "0.78rem", padding: "6px 10px", whiteSpace: "nowrap" }}
         >
           Replay
         </Link>
@@ -264,7 +252,7 @@ export function Header() {
         <Link
           href="/"
           className="btn-secondary"
-          style={{ textDecoration: "none", fontSize: "0.78rem", padding: "6px 10px" }}
+          style={{ textDecoration: "none", fontSize: "0.78rem", padding: "6px 10px", whiteSpace: "nowrap" }}
           title={isConnected ? "Stream connected · Configure session" : "Configure session"}
         >
           <span
@@ -281,26 +269,8 @@ export function Header() {
 
       {/* Minimal Error Toast */}
       {error && (
-        <div
-          style={{
-            position: "absolute",
-            top: "64px",
-            left: "50%",
-            transform: "translateX(-50%)",
-            background: "var(--surface)",
-            border: "1px solid var(--f1-red-border)",
-            color: "var(--color-danger)",
-            padding: "6px 14px",
-            borderRadius: "var(--radius-md)",
-            fontSize: "0.78rem",
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-            zIndex: 50,
-            boxShadow: "var(--shadow-sm)",
-          }}
-        >
-          <span>{error}</span>
+        <div className="header-error-toast">
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{error}</span>
           <button
             type="button"
             onClick={() => setError(null)}
@@ -310,6 +280,7 @@ export function Header() {
               color: "var(--text-muted)",
               cursor: "pointer",
               fontWeight: 600,
+              flexShrink: 0,
             }}
           >
             Dismiss

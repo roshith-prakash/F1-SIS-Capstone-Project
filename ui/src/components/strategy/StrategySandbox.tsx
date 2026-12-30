@@ -40,14 +40,7 @@ export function StrategySandbox() {
         </span>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 160px auto",
-          gap: "10px",
-          alignItems: "end",
-        }}
-      >
+      <div className="sandbox-form-grid">
         <div>
           <label style={{ fontSize: "0.72rem", color: "var(--text-muted)", display: "block", marginBottom: "4px", fontWeight: 500 }}>
             Action
@@ -128,7 +121,7 @@ export function StrategySandbox() {
           type="button"
           onClick={handleSimulate}
           disabled={sandboxLoading || !lapData || isCalculating}
-          className="btn-primary"
+          className="btn-primary sandbox-submit-btn"
           style={{ height: "36px" }}
         >
           {sandboxLoading ? "Simulating..." : "Run Simulation"}
@@ -150,7 +143,7 @@ export function StrategySandbox() {
             gap: "14px",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px 12px" }}>
             <span style={{ fontSize: "0.74rem", fontWeight: 600, color: "var(--text-muted)" }}>
               Scenario Comparison
             </span>
@@ -166,7 +159,7 @@ export function StrategySandbox() {
             </span>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+          <div className="sandbox-compare-grid">
             <div style={{ padding: "12px 14px", background: "var(--surface-secondary)", borderRadius: "var(--radius-md)" }}>
               <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 600 }}>Hypothetical</div>
               <div style={{ display: "flex", alignItems: "baseline", gap: "10px", marginTop: "4px" }}>
@@ -180,6 +173,23 @@ export function StrategySandbox() {
               <div style={{ fontSize: "0.74rem", color: "var(--text-muted)", marginTop: "4px" }}>
                 {Math.round(sandboxResult.p_win * 100)}% win · {Math.round(sandboxResult.p_podium * 100)}% podium
               </div>
+              <div
+                className="font-mono"
+                style={{
+                  fontSize: "0.74rem",
+                  color:
+                    sandboxResult.vs_ai_delta > 0.02
+                      ? "var(--color-success)"
+                      : sandboxResult.vs_ai_delta < -0.02
+                      ? "var(--color-danger)"
+                      : "var(--text-secondary)",
+                  marginTop: "4px",
+                  fontWeight: 600,
+                }}
+              >
+                vs AI: {sandboxResult.vs_ai_delta >= 0 ? "+" : ""}
+                {sandboxResult.vs_ai_delta.toFixed(3)}
+              </div>
             </div>
 
             <div style={{ padding: "12px 14px", background: "var(--surface-secondary)", borderRadius: "var(--radius-md)" }}>
@@ -192,16 +202,8 @@ export function StrategySandbox() {
                   Score {formatScore(sandboxResult.vs_ai_score)}
                 </span>
               </div>
-              <div
-                className="font-mono"
-                style={{
-                  fontSize: "0.74rem",
-                  color: sandboxResult.vs_ai_delta <= 0 ? "var(--color-success)" : "var(--color-danger)",
-                  marginTop: "4px",
-                  fontWeight: 600,
-                }}
-              >
-                AI delta: {sandboxResult.vs_ai_delta <= 0 ? `+${Math.abs(sandboxResult.vs_ai_delta).toFixed(3)}` : `-${sandboxResult.vs_ai_delta.toFixed(3)}`}
+              <div style={{ fontSize: "0.74rem", color: "var(--text-muted)", marginTop: "4px" }}>
+                Baseline recommendation
               </div>
             </div>
           </div>

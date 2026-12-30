@@ -99,7 +99,7 @@ export function OpponentModelCard() {
                 gap: "6px",
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px 10px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <span className="font-mono" style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text-primary)" }}>
                     P{r.position} {r.driver}
@@ -118,11 +118,11 @@ export function OpponentModelCard() {
                 </div>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "0.74rem", color: "var(--text-secondary)" }}>
-                <span className="font-mono" style={{ color: "var(--text-muted)", minWidth: "96px" }}>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px 10px", fontSize: "0.74rem", color: "var(--text-secondary)" }}>
+                <span className="font-mono" style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>
                   Pit 3L: {Math.round(r.pitProb * 100)}%
                 </span>
-                <div style={{ flex: 1, height: "3px", background: "var(--surface-tertiary)", borderRadius: "var(--radius-pill)", overflow: "hidden" }}>
+                <div style={{ flex: "1 1 60px", minWidth: "60px", height: "3px", background: "var(--surface-tertiary)", borderRadius: "var(--radius-pill)", overflow: "hidden" }}>
                   <div
                     style={{
                       width: `${Math.round(r.pitProb * 100)}%`,
@@ -131,7 +131,7 @@ export function OpponentModelCard() {
                     }}
                   />
                 </div>
-                <span>{r.implication}</span>
+                <span style={{ whiteSpace: "nowrap" }}>{r.implication}</span>
               </div>
             </div>
           ))}

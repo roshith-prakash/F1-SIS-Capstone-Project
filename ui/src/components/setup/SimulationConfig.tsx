@@ -16,15 +16,7 @@ export function SimulationConfig({
   onChangeHorizon,
 }: SimulationConfigProps) {
   return (
-    <div
-      style={{
-        borderTop: "1px solid var(--border-subtle)",
-        paddingTop: "18px",
-        display: "grid",
-        gridTemplateColumns: "1fr 1fr",
-        gap: "20px",
-      }}
-    >
+    <div className="sim-config-grid">
       <div>
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px", fontSize: "0.76rem" }}>
           <span style={{ fontWeight: 600, color: "var(--text-secondary)" }}>Monte Carlo Rollouts</span>

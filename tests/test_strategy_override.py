@@ -94,6 +94,8 @@ async def test_adopt_alternate_strategy():
 
 
 async def test_sandbox_simulation_executes_without_stub_fallback():
+    import math
+
     setup_race(SetupRequest(
         race_file=RACE_FILE,
         driver="VER",
@@ -109,8 +111,49 @@ async def test_sandbox_simulation_executes_without_stub_fallback():
     assert res["action"] == "pit_next_lap"
     assert res["compound"] == "HARD"
     assert res["expected_position"] >= 1.0
-    assert 0.0 <= res["score"] <= 1.0
-    assert 0.0 <= res["vs_ai_score"] <= 1.0
+    assert math.isfinite(res["score"])
+    assert math.isfinite(res["vs_ai_score"])
+    assert abs(res["vs_ai_delta"] - (res["score"] - res["vs_ai_score"])) <= 0.002
+
+
+async def test_sandbox_uses_requested_compound_and_respects_ego_overrides(monkeypatch):
+    from src.api import engine as api_engine
+
+    setup_race(SetupRequest(
+        race_file=RACE_FILE,
+        driver="VER",
+        profile="balanced",
+        rollouts=5,
+        horizon_laps=5,
+    ))
+    session = get_session()
+    await evaluate_lap(session, 1)
+    session.current_lap = 2
+
+    # Simulate a previous manual pit override onto SOFT on lap 1
+    session.ego_driver_overrides = {
+        "compound": "SOFT",
+        "tyre_life": 0.0,
+        "pit_count": 1,
+        "last_pit_lap": 1,
+    }
+
+    captured = {}
+    orig_sim = api_engine._engine.simulator.simulate_strategy
+
+    def spy_sim(**kwargs):
+        captured["strategy"] = kwargs["strategy"]
+        captured["ego"] = kwargs["state"].participants["VER"]
+        return orig_sim(**kwargs)
+
+    monkeypatch.setattr(api_engine._engine.simulator, "simulate_strategy", spy_sim)
+
+    res = await evaluate_sandbox(session, action="pit_next_lap", compound="HARD", stay_out_laps=3)
+    assert res["compound"] == "HARD"
+    assert captured["ego"].compound == "SOFT"
+    assert captured["ego"].pit_count == 1
+    assert captured["strategy"].compounds == ["HARD"]
+    assert captured["strategy"].stints[-1].compound == "HARD"
 
 
 async def test_setup_clears_previous_overrides_and_stay_out_override_works():

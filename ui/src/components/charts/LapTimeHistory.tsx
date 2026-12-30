@@ -34,41 +34,36 @@ export function LapTimeHistory() {
         </span>
       </div>
 
-      <div style={{ height: "110px", display: "flex", alignItems: "flex-end", gap: "4px", paddingTop: "8px" }}>
-        {validLaps.map((item) => {
-          const norm = (item.actual_lap_time! - minTime) / range;
-          const barHeight = Math.max(15, (1 - norm) * 85 + 15);
-          const isPit = item.recommendation_action.toUpperCase().includes("PIT");
+      <div className="lap-pace-scroll">
+        <div className="lap-pace-chart">
+          {validLaps.map((item) => {
+            const norm = (item.actual_lap_time! - minTime) / range;
+            const barHeight = Math.max(15, (1 - norm) * 85 + 15);
+            const isPit = item.recommendation_action.toUpperCase().includes("PIT");
 
-          return (
-            <div
-              key={item.lap}
-              style={{
-                flex: 1,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                height: "100%",
-                justifyContent: "flex-end",
-              }}
-              title={`Lap ${item.lap}: ${formatLapTime(item.actual_lap_time)} (${item.actual_compound})`}
-            >
+            return (
               <div
-                style={{
-                  width: "100%",
-                  height: `${barHeight}%`,
-                  background: isPit ? "var(--f1-red)" : "var(--text-primary)",
-                  opacity: isPit ? 0.9 : 0.78,
-                  borderRadius: "2px",
-                  transition: "height 0.2s ease",
-                }}
-              />
-              <span className="font-mono" style={{ fontSize: "0.62rem", color: "var(--text-muted)", marginTop: "4px" }}>
-                {item.lap}
-              </span>
-            </div>
-          );
-        })}
+                key={item.lap}
+                className="lap-pace-bar"
+                title={`Lap ${item.lap}: ${formatLapTime(item.actual_lap_time)} (${item.actual_compound})`}
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    height: `${barHeight}%`,
+                    background: isPit ? "var(--f1-red)" : "var(--text-primary)",
+                    opacity: isPit ? 0.9 : 0.78,
+                    borderRadius: "2px",
+                    transition: "height 0.2s ease",
+                  }}
+                />
+                <span className="font-mono" style={{ fontSize: "0.62rem", color: "var(--text-muted)", marginTop: "4px" }}>
+                  {item.lap}
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", color: "var(--text-muted)", borderTop: "1px solid var(--border-subtle)", paddingTop: "8px" }}>

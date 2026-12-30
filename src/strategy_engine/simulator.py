@@ -854,7 +854,12 @@ class RaceScenarioSimulator:
         # Also map from strategy.pit_laps directly if stints didn't cover
         if not ego_pit_plan and strategy.pit_laps:
             for idx, pl in enumerate(strategy.pit_laps):
-                target_comp = strategy.compounds[idx] if idx < len(strategy.compounds) else "HARD"
+                if len(strategy.compounds) == len(strategy.pit_laps) + 1 and idx + 1 < len(strategy.compounds):
+                    target_comp = str(strategy.compounds[idx + 1]).upper()
+                elif idx < len(strategy.compounds):
+                    target_comp = str(strategy.compounds[idx]).upper()
+                else:
+                    target_comp = "HARD"
                 ego_pit_plan[pl] = target_comp
 
         # Safety Car restart tracking
@@ -927,7 +932,10 @@ class RaceScenarioSimulator:
             if ego_pitting:
                 new_compound = ego_pit_plan.get(sim_lap)
                 if not new_compound and strategy.compounds:
-                    new_compound = strategy.compounds[0]
+                    if len(strategy.compounds) == len(strategy.pit_laps) + 1 and len(strategy.compounds) > 1:
+                        new_compound = str(strategy.compounds[1]).upper()
+                    else:
+                        new_compound = str(strategy.compounds[0]).upper()
                 new_compound = new_compound or "HARD"
 
                 cars[ego_driver]["compound"] = new_compound

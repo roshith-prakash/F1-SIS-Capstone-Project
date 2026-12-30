@@ -57,34 +57,16 @@ export function CalculatingOverlay() {
         />
       </div>
 
-      <div
-        className="fade-in"
-        style={{
-          position: "fixed",
-          bottom: "20px",
-          right: "24px",
-          zIndex: 70,
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius-pill)",
-          padding: "8px 14px",
-          boxShadow: "var(--shadow-md)",
-          display: "flex",
-          alignItems: "center",
-          gap: "10px",
-          fontSize: "0.78rem",
-          color: "var(--text-primary)",
-        }}
-      >
-        <span className="live-indicator" style={{ background: "var(--f1-red)" }} />
-        <span style={{ fontWeight: 600 }}>
+      <div className="fade-in calculating-toast">
+        <span className="live-indicator" style={{ background: "var(--f1-red)", flexShrink: 0 }} />
+        <span style={{ fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>
           Lap {calculatingLap ?? "--"}
           {isBatch ? ` (${Math.min(batchTotal, batchDone + 1)}/${batchTotal})` : ""}
         </span>
-        <span style={{ color: "var(--text-secondary)", maxWidth: "220px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span className="calculating-toast-msg">
           {progressMessage || "Evaluating strategies"}
         </span>
-        <span className="font-mono" style={{ color: "var(--text-muted)", fontSize: "0.72rem" }}>
+        <span className="font-mono" style={{ color: "var(--text-muted)", fontSize: "0.72rem", flexShrink: 0 }}>
           {elapsedSec.toFixed(1)}s
         </span>
         {isBatch && (
@@ -100,6 +82,7 @@ export function CalculatingOverlay() {
               fontSize: "0.74rem",
               fontWeight: 600,
               cursor: "pointer",
+              flexShrink: 0,
             }}
           >
             Stop

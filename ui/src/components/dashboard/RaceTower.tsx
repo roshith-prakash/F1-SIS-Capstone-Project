@@ -20,7 +20,7 @@ export function RaceTower() {
         </span>
       </div>
 
-      <div style={{ overflowX: "auto" }}>
+      <div className="table-scroll">
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
           <thead>
             <tr style={{ borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: "0.68rem", textTransform: "uppercase", letterSpacing: "0.05em", textAlign: "left" }}>
