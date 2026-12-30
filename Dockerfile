@@ -20,9 +20,10 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r requirements.txt
 
-# Copy application source and pre-trained models
+# Copy application source, pre-trained models, and dry race lap CSVs
 COPY src/ ./src/
 COPY models/ ./models/
+COPY data_fastf1_v1/laps/ ./data_fastf1_v1/laps/
 
 # Pre-create FastF1 cache directory so it doesn't try to write outside /app
 ENV FASTF1_CACHE=/app/cache

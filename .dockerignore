@@ -22,7 +22,9 @@ scratch/
 test files/
 tests/
 outputs/
-data_fastf1_v1/
+# Exclude large raw data except race lap CSVs required by /api/race/available
+data_fastf1_v1/*
+!data_fastf1_v1/laps/
 *.md
 *.pdf
 *.jpeg
